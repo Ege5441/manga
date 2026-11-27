@@ -1,5 +1,5 @@
 import {put,list} from '@vercel/blob';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {authorized,ready,sessionCookie,validLogin} from '../lib/session.js';
 
 const idPattern=/^[a-f0-9]{32}$/;
@@ -23,11 +23,12 @@ async function catalog() {
     entries.push(...page.blobs);
     cursor=page.hasMore?page.cursor:undefined;
   } while(cursor);
+  entries.sort((a,b)=>new Date(b.uploadedAt)-new Date(a.uploadedAt));
   return Promise.all(entries.map(async blob=>{
     const result=await fetch(blob.url+'?v='+encodeURIComponent(String(blob.uploadedAt)),{cache:'no-store'});
     if(!result.ok)throw Error('Kitaplık okunamadı.');
-    const {id,name,number}=await result.json();
-    return {id,name,number};
+    const {id,name,number,pages}=await result.json();
+    return {id,name,number,cover:pages?.[0]?.blob};
   }));
 }
 function body(req) {
@@ -74,6 +75,12 @@ export default async function handler(req,res) {
         input.pages.some(p=>!p||!Number.isSafeInteger(p.number)||p.number<1||!Array.isArray(p.missing)||
           !p.missing.every(x=>typeof x==='string')||typeof p.pathname!=='string'||!p.pathname.startsWith(scope(input.id))))
         return error(res,400,'Bölüm verisi geçersiz.');
+      const key=input.name.trim().normalize().toLocaleLowerCase('tr');
+      const expectedId=createHash('sha256').update(JSON.stringify([key,String(Number(input.number))])).digest('hex').slice(0,32);
+      if(input.id!==expectedId)return error(res,400,'Manga ve bölüm numarası uyuşmuyor.');
+      const existing=await manifest(input.id);
+      if(existing && input.replace!==true)return error(res,409,'Bu manga ve bölüm zaten var.');
+      if(!existing && input.replace===true)return error(res,404,'Düzenlenecek bölüm bulunamadı.');
       const allowed=new Map();
       let cursor;
       do {
@@ -83,8 +90,13 @@ export default async function handler(req,res) {
       }while(cursor);
       if(input.pages.some(p=>!allowed.has(p.pathname)))return error(res,400,'Bir sayfa depoda bulunamadı.');
       const pages=input.pages.map(({number,missing,pathname})=>({number,missing,pathname,blob:allowed.get(pathname)}));
-      await put('manga/catalog/'+input.id+'.json',JSON.stringify({id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable}),
-        {access:'public',contentType:'application/json',allowOverwrite:true,cacheControlMaxAge:60});
+      try {
+        await put('manga/catalog/'+input.id+'.json',JSON.stringify({id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable}),
+          {access:'public',contentType:'application/json',allowOverwrite:input.replace===true,cacheControlMaxAge:60});
+      } catch (cause) {
+        if(input.replace!==true && await manifest(input.id))return error(res,409,'Bu manga ve bölüm zaten var.');
+        throw cause;
+      }
       return res.json({saved:true});
     }
     return error(res,404,'Sayfa bulunamadı.');

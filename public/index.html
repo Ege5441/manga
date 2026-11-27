@@ -1,755 +1,1094 @@
-<!doctype html>
-<html lang="tr">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Manga bölümlerini ekle, balonları Türkçeye çevir ve kendi kitaplığından oku.">
-<title>Manga Atölyesi</title>
-<style>
-:root{color-scheme:dark;--ink:#eeeaf3;--muted:#c3b9d1;--line:#3c344c;--accent:#d6b5ff;--panel:#221c2d}
-*{box-sizing:border-box}body{margin:0;background:#16121e;color:var(--ink);font:16px/1.55 system-ui,sans-serif}header,main{max-width:980px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}header strong{font-size:1.35rem}header span{color:var(--muted)}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.05;margin:0 0 24px}form{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:36px}.fields{display:grid;gap:14px;grid-template-columns:2fr 1fr}label{display:block;color:var(--muted);margin-bottom:12px}input:not([type=checkbox]),select,textarea{display:block;width:100%;max-width:100%;margin-top:5px;background:#191521;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}input:disabled{opacity:.5}button{border:0;border-radius:8px;background:var(--accent);color:#221432;font:600 16px system-ui;padding:10px 15px;cursor:pointer}button:disabled{opacity:.6}a{color:var(--accent)}.card{width:100%;margin-bottom:10px;text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--ink);padding:16px}.card:hover{border-color:var(--accent)}small{display:block;color:var(--muted)}section{max-width:800px;margin:0 auto 18px}img,canvas{width:100%;height:auto;display:block}img[hidden]{display:none}.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);padding:10px;margin-bottom:6px}.edit-panel{display:grid;gap:8px;padding:12px}#status{min-height:1.5em;color:var(--muted)}@media(max-width:530px){.fields{grid-template-columns:1fr}header span{display:none}}
-
-body{background:#10111a}header{max-width:1120px}header strong{letter-spacing:-.04em}main{max-width:1120px}.hero{padding:clamp(24px,6vw,68px);margin:8px 0 28px;border:1px solid #4b2d48;border-radius:24px;background:radial-gradient(ellipse at top right,#652942,#241d39 60%,#1a1728)}.hero h1{margin-bottom:12px}.hero p{margin:0;color:#e0cdde}.card{width:min(100%,250px);margin-right:10px;min-height:90px}.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px}.toolbar input{flex:1;min-width:180px}.tools button{margin-left:auto}dialog{width:min(430px,90vw);background:#211a2c;border:1px solid #574363;color:var(--ink);border-radius:16px;padding:24px}dialog::backdrop{background:#080710bf}[hidden]{display:none!important}
-
-.pager{position:sticky;bottom:0;z-index:2;background:#191722;padding:12px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}.page-dots{display:flex;gap:4px;width:100%;overflow:auto}.page-dots button{min-width:35px;padding:5px;background:#343041;color:white}.page-dots button[aria-current=true]{background:#d6b5ff;color:#221432}.page-dots .unavailable{background:#833548}.reader-picture{max-height:80dvh;object-fit:contain;background:#191919}.reader-picture.long-page{max-height:none}.page-frame{touch-action:pan-y}
-</style>
-<header><strong>Manga Atölyesi</strong><div><button id="login-open">Yönetici girişi</button><button id="logout" hidden>Çıkış yap</button></div></header>
-<main><div class="hero"><h1>Manga Atölyesi</h1><p>Serilere göz at, bir bölüm seç ve okumaya başla.</p></div>
-<dialog id="login"><form id="login-form"><h2>Yönetici girişi</h2><label>Kullanıcı adı<input id="username" autocomplete="username" required></label><label>Şifre<input id="password" type="password" autocomplete="current-password" required></label><button>Giriş yap</button> <button type="button" id="login-cancel">İptal</button><p id="login-status" role="status"></p></form></dialog><form id="upload" hidden>
-  <h2>Bölüm ekle</h2>
-  <div class="fields">
-    <label>Manga adı <input id="manga-name" required maxlength="120"></label>
-    <label>Bölüm numarası <input id="chapter-number" required type="number" min="0.1" step="any"></label>
-  </div>
-  <label>Bölüm arşivi (.mhtml) <input id="source" type="file" accept=".mhtml,.mht" disabled></label>
-  <label>Bölüm bağlantısı <input id="chapter-url" type="url" placeholder="https://…" /></label><label><input id="auto" type="checkbox" checked> Otomatik Türkçe çeviriyi dene</label>
-  <button id="start" type="submit">Bölümü hazırla</button>
-  <p id="status" role="status"></p>
-</form>
-<button id="back" hidden>Geri</button>
-<h1 id="view-title">Manga kitaplığı</h1>
-<div class="toolbar" id="search-bar"><input id="search" placeholder="Manga ara" aria-label="Manga ara"></div><div id="reader"></div>
-</main>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js"></script>
-<script>
-const nameInput=document.querySelector('#manga-name');
-const numberInput=document.querySelector('#chapter-number');
-function allowUpload(){document.querySelector('#source').disabled=!(nameInput.value.trim() && numberInput.value && numberInput.validity.valid);}
-nameInput.addEventListener('input',allowUpload);
-numberInput.addEventListener('input',allowUpload);
-</script>
-<script>
-const encoder=new TextEncoder();
-function base64Bytes(value) {
-  return Uint8Array.from(atob(value.replace(/\s/g, '')), char => char.charCodeAt(0));
-}
-
-function decodePart(body, encoding) {
-  if (encoding === 'base64') return base64Bytes(body);
-  if (encoding !== 'quoted-printable') return encoder.encode(body);
-  const ascii = body.replace(/=\r?\n/g, '').replace(/=([a-f\d]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-  return Uint8Array.from(ascii, char => char.charCodeAt(0));
-}
-
-function unpackArchive(text) {
-  const boundary = text.match(/\bboundary\s*=\s*(?:"([^"]+)"|([^\s;]+))/i);
-  if (!boundary) throw new Error('MHTML arşivinin başlığı okunamadı.');
-  const escaped = (boundary[1] || boundary[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const parts = text.split(new RegExp('^--' + escaped + '(?:--)?[ \\t]*\\r?$', 'm')).slice(1, -1);
-  const images = new Map();
-  let html = '';
-  let base = '';
-  for (const part of parts) {
-    const separator = /\r?\n\r?\n/.exec(part);
-    if (!separator) continue;
-    const header = part.slice(0, separator.index).replace(/\r?\n[ \t]+/g, ' ');
-    const body = part.slice(separator.index + separator[0].length).replace(/\r?\n$/, '');
-    const field = name => header.match(new RegExp('^' + name + ':\\s*([^\\r\\n]+)', 'im'))?.[1].trim() || '';
-    const type = field('Content-Type').split(';')[0].toLowerCase();
-    const location = field('Content-Location');
-    const cid = field('Content-ID').replace(/^<|>$/g, '');
-    const encoding = field('Content-Transfer-Encoding').toLowerCase();
-    if (type === 'text/html' && !html) {
-      html = new TextDecoder().decode(decodePart(body, encoding));
-      base = location;
-    } else if (type.startsWith('image/')) {
-      const content = {body, encoding, type};
-      if (location) {
-        images.set(location, content);
-        images.set(location.split(/[?#]/)[0], content);
-      }
-      if (cid) images.set('cid:' + cid, content);
-    }
-  }
-  if (!html) throw new Error('MHTML içinde HTML sayfası bulunamadı.');
-  return {html, base, images};
-}
-
-function getPages(html) {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  const all = [...template.content.querySelectorAll('img')];
-  const indexed = all.filter(img => /^\d+$/.test(img.getAttribute('data-page-index') || ''));
-  const labeled = all.filter(img => /^(page|sayfa)\s*\d+/i.test(img.getAttribute('alt') || ''));
-  const chapters = all.filter(img => img.closest('#chapter-reader, #chapter-images, .chapter-images, .reader-pages, .reading-content, #readerarea'));
-  if (indexed.length) return indexed.sort((a, b) => Number(a.dataset.pageIndex) - Number(b.dataset.pageIndex));
-  if (labeled.length) return labeled;
-  if (chapters.length) return chapters;
-  return all;
-}
-
-function basename(path) {
-  const name = path.split(/[?#]/)[0].split('/').at(-1);
-  try { return decodeURIComponent(name); } catch { return name; }
-}
-
-async function imageFor(img, archive, local) {
-  for (const key of ['data-src', 'data-original', 'data-lazy-src', 'src']) {
-    const path = img.getAttribute(key)?.trim();
-    if (!path) continue;
-    if (/^data:image\//i.test(path)) return (await fetch(path)).blob();
-    let absolute = path;
-    try { absolute = new URL(path, archive.base || undefined).href; } catch {}
-    const image = archive.images.get(path) || archive.images.get(absolute) || archive.images.get(absolute.split(/[?#]/)[0]);
-    if (image) return new Blob([decodePart(image.body, image.encoding)], {type: image.type});
-    const name = basename(path);
-    if (local.has(name)) return local.get(name);
-    if (/^https?:\/\//i.test(absolute)) {
-      try {
-        const response = await fetch('/api/source?kind=image&url='+encodeURIComponent(absolute), {signal: AbortSignal.timeout(15000)});
-        if (response.ok) return response.blob();
-      } catch {}
-    }
-  }
-  return null;
-}
-
-const script = [
-`you truly are worthy of being my nemesis warrior of light|Gerçekten ezelî düşmanım olmaya layıksın, Işık Savaşçısı!
-the terrifying immortal king|Dehşet saçan Ölümsüz Kral…
-you live up to your title nightmare of the realm|Bu diyarın kâbusu unvanının hakkını veriyorsun…
-immortal king|Ölümsüz Kral!
-however with the power of light on our side we shall not fall|Ama ışığın gücü yanımızdayken yenilmeyeceğiz!
-the valiant warrior of light|…Yiğit Işık Savaşçısı…
-hm this fight feels a little too theatrical|Hım… Bu dövüş biraz fazla tiyatroya kaçıyor.
-although i guess it is all just an act|Gerçi… zaten hepsi rol icabı.`,
-`and this lazy bum holed up in his room|…Ve odasına kapanmış bu miskin herif…
-man howd it all come to this|Ya… İşler nasıl bu noktaya geldi?
-are all me|…Üçü de benim.
-hello|Merhaba.
-i am from the transfer division of the awakeners management bureau|Uyananlar Yönetim Dairesinin Transfer Biriminden geliyorum.
-are you mr seonghyeon han|Han Seonghyeon siz misiniz?
-yes i am|…Evet, benim.
-identity confirmed thank you|Kimliğiniz doğrulandı. Teşekkürler.
-in the event that you become an awakener please notify the bureau|Uyanış yaşarsanız lütfen daireye bildirin.
-have a good day|İyi günler.
-and that concludes my first human interaction in six months|Altı ay sonra ilk kez biriyle konuşmuş oldum.
-which means|Yani…`,
-`i wont be opening my front door for another six months|…Bir altı ay daha kapımı açmayacağım.
-this is expired|…Bunun tarihi geçmiş.
-i havent left my house in two years im a social recluse|İki yıldır evden çıkmadım. Kendimi herkesten soyutladım.
-some might call me pathetic|Bazıları bana zavallı diyebilir…
-hup|Hop!
-or say im weak willed|…İradesiz olduğumu da söyleyebilirler…
-but im a victim darn it|…Ama olanlar benim suçum değil ki.
-breaking news|Son dakika!
-the fire department is actively working to extinguish a fire at a commercial building|İtfaiye, bir iş yerinde çıkan yangını söndürmeye çalışıyor!
-the arsonist appears to be an awakener who committed the crime before being transferred to another dimension|Kundakçının, başka bir boyuta gönderilmeden önce suçu işleyen bir Uyanan olduğu düşünülüyor!
-awakeners|Uyananlar.
-one day humans suddenly began to acquire supernatural powers|Bir gün insanlar aniden doğaüstü güçler kazanmaya başladı…
-which are known as abilities|…Bu güçlere yetenek deniyor.
-upon awakening they are forcibly transported to another world within 24 hours|Uyandıktan sonraki 24 saat içinde zorla başka bir dünyaya gönderiliyorlar…
-and can only return to earth by fulfilling a specific condition|…Dünya’ya ancak belirli bir koşulu yerine getirerek dönebiliyorlar.`,
-`however only a small number of people managed to make it back|Ancak çok azı geri dönmeyi başardı.
-thus in their despair and frustration|Bu yüzden çaresizlik ve öfkeye kapılan…
-many awakeners began committing reckless crimes before being sent away|…Birçok Uyanan, gönderilmeden önce gözü dönmüş hâlde suç işlemeye başladı.
-two years ago|İki yıl önce…
-i lost my family and my leg to one of those crimes|…O suçlardan biri yüzünden ailemi ve bacağımı kaybettim.
-and perhaps the will to get back on my feet too|Belki de yeniden ayağa kalkma isteğimi de.
-hrrg|Hırrg…!
-this is pointless why do i even bother|Bunun bir faydası yok… Niye uğraşıyorum ki?`,
-`im pathetic|Ne kadar zavallıyım…
-why do i crumble in fear the moment i try to step outside|Dışarı adım atmaya kalktığım anda neden korkudan dağılıyorum?
-would things have been different if i were braver|Daha cesur olsaydım her şey farklı olur muydu?
-if only i could leave this room and go anywhere at all|Keşke bu odadan çıkıp bir yere gidebilsem… Neresi olursa…
-dimensional inflection detected connecting to the akasha system|Boyutsal sapma algılandı. Akasha Sistemine bağlanılıyor.
-awakening innate skill|Doğuştan gelen beceri uyandırılıyor.
-what|Ne?!
-th this is how it happens|B-böyle mi oluyor?!
-innate skill avatar awakened|Doğuştan gelen Avatar becerisi uyandı.
-innate skill awakened|Doğuştan Gelen Beceri Uyandı
-time remaining until interdimensional transfer|Boyutlar arası aktarıma kalan süre…
-timer|Sayaç
-24 hours 24 hours remaining|24 saat. Kalan süre 24 saat.
-no way me|Olamaz! Ben mi?!`,
-`this has to be a joke|Bu şaka olmalı!
-should you fail to enter the portal within the time limit|Süre dolmadan portala girmezseniz…
-ah|Ah…
-you will be forcibly escorted|…Zorla götürüleceksiniz.
-aaahhh|Aaaah!
-they say it takes at least a year to return to earth|Dünya’ya dönmek en az bir yıl sürüyormuş.
-but since time flows ten times slower there|Ama orada zaman on kat daha yavaş akıyor…
-that means ill have to survive for a decade before i can make it back|…Yani dönebilmek için orada on yıl hayatta kalmam gerekiyor!
-can i really do it|Bunu… gerçekten başarabilir miyim?
-3 minutes|3 dakika.
-3 minutes remaining until transfer|Aktarıma 3 dakika kaldı.
-haa|Hah…
-haa|Hah…`,
-`no|Hayır…
-no i cant even step outside my house|Hayır! Evimin dışına bir adım bile atamıyorum!
-i have no special talent or skills|Özel bir yeteneğim ya da becerim yok…
-so how the hell am i supposed to survive in another dimension|…Başka bir boyutta nasıl hayatta kalacağım ki?!
-wait|…Dur!
-skill|Beceri mi?
-i have my ability|Benim bir yeteneğim var!
-alright lets see what it does|Peki, bakalım ne işe yarıyor!
-activate skill avatar|Avatar becerisini etkinleştir!`,
-`wh whoa|N-Ne?!
-its me|Bu benim?!
-ugh|Ah!
-i can see two of me|Kendimi iki tane görüyorum…
-wait is this|Bir dakika, acaba…
-yeah it is|…Evet, öyle!
-my vision is shared with my avatar|Avatarımın gözünden de görebiliyorum!
-mmph moving both bodies separately is making me feel dizzy|Ih… İki bedeni ayrı ayrı hareket ettirmek başımı döndürüyor.
-i dont think i can control them at the same time|Sanırım ikisini aynı anda kontrol edemem…`,
-`1 minute 1 minute remaining until transfer|1 dakika. Aktarıma 1 dakika kaldı.
-you will be forcibly escorted if you do not step into the portal|Portala adım atmazsanız zorla götürüleceksiniz.
-ugh|Of…
-this means the avatar is completely worthless|Demek avatar hiçbir işe yaramıyor.
-a useless power for a useless person like me huh|Benim gibi işe yaramaz birine de böyle bir güç yakışırdı, değil mi?
-man if only|Ah, keşke…
-someone else would go instead|…Başka biri gitse…
-of me|…Benim yerime…
-awakener recognized commencing transfer|Uyanan tespit edildi. Aktarım başlatılıyor.
-it|İşe…`,
-`transferring|Aktarılıyor.
-it worked|…İşe yaradı!
-the portal recognized my avatar as me|Portal avatarımı ben sandı!
-transfer to auterica dimension complete|Auterica boyutuna aktarım tamamlandı.
-huh|Ha…?
-why am i here i sent my avatar|Ben niye buradayım?! Avatarımı gönderdim!`,
-`to return to earth purchase the return entry in the karma shop|Dünya’ya dönmek için Karma Mağazasından “Dönüş” satın alın.
-collect karma during your adventures|Maceralarınız sırasında Karma toplayın!
-current karma 0|Mevcut Karma · 0
-ugh|Ah!
-no its not me im just seeing through my avatars eyes|Yok, oradaki ben değilim… Sadece avatarımın gözlerinden görüyorum!
-gah this is making my head spin|Of, başım dönüyor!
-dismiss avatar|Avatarı geri çağır!`,
-`well at least i dont have to go to another dimension now|Eh, en azından artık başka bir boyuta gitmek zorunda değilim…
-summon avatar|Avatarı çağır!
-ugh|Of…
-seriously is this some kind of joke|Cidden, bu bir şaka mı?
-what am i supposed to do with this useless power|Bu işe yaramaz güçle ne yapacağım ben?
-congratulations you completed a feat|Tebrikler! Bir başarım tamamladınız!
-return to earth on your own without the aid of the karma shop|Karma Mağazasının yardımı olmadan kendi başınıza Dünya’ya dönün!
-receiving a special perk|Özel bir ayrıcalık kazanılıyor!
-feat complete|Başarım tamamlandı!
-interdimensional portal|Boyutlar Arası Portal
-once a day you may teleport to a location you accessed through the interdimensional portal|Günde bir kez, bu portalla daha önce ulaştığınız bir konuma ışınlanabilirsiniz.
-huh|…Ha?
-karma increasing drastically|Karma hızla artıyor.
-and so|Ve böylece…
-whaaaat|Neeee?!
-i became the awakener who returned to earth in record time|…Dünya’ya en kısa sürede dönen Uyanan oldum.`
-];
-
-const normalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-function similarity(a, b) {
-  if (a === b) return 1;
-  if (Math.abs(a.length - b.length) > Math.max(a.length, b.length) * .30) return 0;
-  let previous = Array.from({length:b.length+1}, (_, i) => i);
-  for (let i=1; i<=a.length; i++) {
-    const row = [i];
-    for (let j=1; j<=b.length; j++) row[j] = Math.min(row[j-1]+1, previous[j]+1, previous[j-1]+(a[i-1]!==b[j-1]));
-    previous = row;
-  }
-  return 1 - previous[b.length] / Math.max(a.length,b.length,1);
-}
-
-async function readWords(worker, canvas) {
-  const slice = document.createElement('canvas');
-  slice.width = canvas.width;
-  const height = 1450;
-  const words = [];
-  for (let top=0; top<canvas.height; top+=height) {
-    const from = Math.max(0, top-220);
-    slice.height = Math.min(canvas.height-from, height+top-from+220);
-    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
-    const {data} = await worker.recognize(slice, {}, {blocks:true,text:false});
-    for (const block of data.blocks || []) for (const paragraph of block.paragraphs) for (const line of paragraph.lines) {
-      const middle = from+(line.bbox.y0+line.bbox.y1)/2;
-      if (middle<top || middle>=top+height) continue;
-      const row = line.words.filter(word => normalize(word.text));
-      if (row.length) words.push({y:middle, words:row.map(word=>({...word.bbox,y0:word.bbox.y0+from,y1:word.bbox.y1+from,text:normalize(word.text)}))});
-    }
-  }
-  return words.sort((a,b)=>a.y-b.y).flatMap(row=>row.words);
-}
-
-function matchWords(words, needle, start, used) {
-  const target = normalize(needle);
-  const cutoff = target.length < 9 ? 1 : .72;
-  let best = null;
-  for (let i=start;i<words.length;i++) {
-    let candidate = '';
-    for (let j=i;j<words.length;j++) {
-      if (used.has(j)) break;
-      if (words[j].y1-words[i].y0>510) break;
-      candidate += words[j].text;
-      if (candidate.length>target.length*1.27) break;
-      const score = similarity(candidate,target);
-      if (score>=cutoff && (!best || score>best.score)) {
-        best={start:i,end:j+1,score};
-        if (score===1) return best;
-      }
-    }
-  }
-  return best;
-}
-
-function letter(canvas, entries, words) {
-  const ctx = canvas.getContext('2d');
-  let cursor = 0;
-  const used = new Set();
-  const placements = [];
-  const missing = [];
-  for (const entry of entries) {
-    const [en,tr] = entry.split('|');
-    let match = matchWords(words,en,cursor,used);
-    if (!match && cursor) match = matchWords(words,en,0,used);
-    if (!match) {missing.push(tr); continue;}
-    const group = words.slice(match.start,match.end);
-    cursor = Math.max(cursor,match.end);
-    for(let k=match.start;k<match.end;k++) used.add(k);
-    const box = {
-      x:Math.max(0,Math.min(...group.map(w=>w.x0))-3),
-      y:Math.max(0,Math.min(...group.map(w=>w.y0))-3),
-      right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
-      bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
-    };
-    placements.push({box,tr});
-  }
-  paintText(canvas,placements);
-  return missing;
-}
-
-function paintText(canvas,placements) {
-  const ctx=canvas.getContext("2d");
-  for (const {box,tr} of placements) {
-    const width=box.right-box.x, height=box.bottom-box.y;
-    const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
-    const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
-    const paint=ctx.createImageData(width,height);
-    let light=0;
-    for(let y=0;y<height;y++) {
-      const index=y*4;
-      for(let x=0;x<width;x++) {
-        const pos=(y*width+x)*4;
-        for(let c=0;c<3;c++) paint.data[pos+c]=(left[index+c]*(width-x)+right[index+c]*x)/width;
-        paint.data[pos+3]=255;
-        light+=paint.data[pos]*.2126+paint.data[pos+1]*.7152+paint.data[pos+2]*.0722;
-      }
-    }
-    ctx.putImageData(paint,box.x,box.y);
-    let lines,size;
-    for (size=Math.min(34,Math.floor(height*.8));size>=8;size--) {
-      ctx.font='700 '+size+'px Arial, sans-serif';
-      lines=[];
-      let line='';
-      for(const word of tr.split(' ')) {
-        const next=line ? line+' '+word : word;
-        if(line && ctx.measureText(next).width>width) {lines.push(line);line=word;}
-        else line=next;
-      }
-      if(line) lines.push(line);
-      if(lines.length*size*1.13<=height && lines.every(line=>ctx.measureText(line).width<=width)) break;
-    }
-    ctx.fillStyle=light/(width*height)>145?'#151515':'#fff';
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],box.x+width/2,box.y+height/2+(i-(lines.length-1)/2)*size*1.13,width);
-  }
-}
-const $ = id => document.getElementById(id);
-
-async function api(path,method='GET',body) {
-  const response=await fetch("/api/manga?route="+encodeURIComponent(path.slice(5)),{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
-  const value=await response.json();
-  if(!response.ok) throw Error(value.error);
-  return value;
-}
-function dataURL(blob) {
-  return new Promise((resolve,reject)=>{
-    const file=new FileReader();
-    file.onload=()=>resolve(file.result);
-    file.onerror=()=>reject(file.error);
-    file.readAsDataURL(blob);
-  });
-}
-async function database(_mode,action) {
-  return action({
-    getAll:()=>api('/api/chapters'),
-    async put(chapter) {
-      const pages=[];
-for(const page of chapter.pages){
- if(typeof page.blob==='string' && page.pathname){pages.push(page);continue;}
- let img=page.blob;
- if(img.size>2900000){
-  const bitmap=await createImageBitmap(img);
-  const canvas=document.createElement('canvas');
-  try{
-   for(const scale of [1,.8,.6,.4]){
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-    img=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel sıkıştırılamadı.')),'image/webp',.85));
-    if(img.size<=2900000)break;
-   }
-  }finally{bitmap.close();canvas.width=canvas.height=0;}
- }
- if(img.size>2900000)throw Error('Sayfa '+page.number+' çok büyük.');
- $('status').textContent='Sayfa '+page.number+' yükleniyor…';
- const {pathname}=await api('/api/image','POST',{id:chapter.id,type:img.type,data:(await dataURL(img)).split(',')[1]});
- pages.push({number:page.number,missing:page.missing,pathname});
-}
-      return api('/api/chapters','POST',{...chapter,pages});
-    }
-  });
-}
-$('search').oninput=()=>home();
-let admin=false;
-function setAdmin(value){
- admin=value;
- $('upload').hidden=!value;
- $('login-open').hidden=value;
- $('logout').hidden=!value;
- document.querySelectorAll('[data-admin]').forEach(el=>{el.hidden=!value;});
-}
-$('login-open').onclick=()=>$('login').showModal();
-$('login-cancel').onclick=()=>$('login').close();
-$('login-form').onsubmit=async event=>{
- event.preventDefault();
- try{
-  await api('/api/login','POST',{username:$('username').value,password:$('password').value});
-  event.currentTarget?.reset();
-  $('login-form').reset();
-  $('login').close();
-  setAdmin(true);
- }catch(error){$('login-status').textContent=error.message;}
-};
-$('logout').onclick=async()=>{
- try{await api('/api/logout','POST',{});setAdmin(false);home();}
- catch(error){$('status').textContent=error.message;}
-};
-api('/api/session').then(value=>setAdmin(value.admin)).catch(()=>setAdmin(false));
-let chapters = [], current = null;
-let urls = [];
-const seriesKey = name => name.trim().normalize().toLocaleLowerCase('tr');
-function item(tag,text,parent) {
-  const element = document.createElement(tag);
-  element.textContent = text;
-  parent.append(element);
-  return element;
-}
-function clear() {
-  urls.forEach(url => URL.revokeObjectURL(url));
-  urls = [];
-  $('reader').replaceChildren();
-}
-function home() {
-  clear();
-  $('back').hidden = true;
-  $('view-title').textContent = 'Manga kitaplığı';
-  $('search-bar').hidden=false;
-  const query=seriesKey($('search').value);
-  const groups = Map.groupBy(chapters.filter(chapter=>seriesKey(chapter.name).includes(query)),chapter => seriesKey(chapter.name));
-  if (!groups.size) item('p',query?'Aramana uygun manga bulunamadı.':'Henüz bölüm eklenmedi.', $('reader'));
-  for (const [key,group] of groups) {
-    const card = item('button',group[0].name,$('reader'));
-    card.className = 'card';
-    item('small',group.length+' bölüm',card);
-    card.onclick = () => showSeries(key);
-  }
-}
-function showSeries(key) {
-  clear();
-  $('search-bar').hidden=true;
-  const group = chapters.filter(c => seriesKey(c.name)===key).sort((a,b)=>Number(a.number)-Number(b.number));
-  $('back').hidden = false;
-  $('back').onclick = home;
-  $('view-title').textContent = group[0].name;
-  for (const chapter of group) {
-    const entry = item('button','Bölüm '+chapter.number,$('reader'));
-    entry.className='card';
-    entry.onclick=async()=>{try{const record=await api("/api/chapters/"+chapter.id); showChapter(record);}catch(error){item("p",error.message,$("reader"));}};
-  }
-}
-function showChapter(chapter) {
-  clear();
-  current = chapter;
-  $('back').hidden = false;
-  $('back').onclick = () => showSeries(seriesKey(chapter.name));
-  $('view-title').textContent = chapter.name+' · Bölüm '+chapter.number;
-  const frames=new Map();
-  for (const [index,page] of chapter.pages.entries()) {
-    const section=item('section','',$('reader'));
-    section.className='page-frame';
-    frames.set(page.number,section);
-    const bar=item('div','',section);
-    const barLabel=item('span','Sayfa '+page.number+(page.missing.length?' · '+page.missing.length+' metin kaldı':''),bar);
-    bar.className='tools';
-    const edit=item('button','Balonu düzenle',bar);edit.dataset.admin="";edit.hidden=!admin;
-    const image=item('img','',section);
-    image.alt='Sayfa '+page.number;
-    image.loading='lazy';
-    image.className='reader-picture';
-    image.onload=()=>image.classList.toggle('long-page',image.naturalHeight>image.naturalWidth*3);
-    const url=typeof page.blob==="string"?page.blob:URL.createObjectURL(page.blob);
-    if(url.startsWith("blob:"))urls.push(url);
-    image.src=url;
-    const save=item('a','Sayfayı indir',bar);
-    const extension={'image/webp':'webp','image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/avif':'avif'}[page.blob.type] || (page.pathname?.split('.').at(-1)||'img');
-    save.href=url;save.download='sayfa-'+page.number+'.'+extension;
-    if (page.missing.length) item('small',page.missing.join(' / '),section).className='unmatched';
-    edit.onclick=()=>editBalloon(chapter,index,image,section,edit,barLabel);
-  }
-  const numbers=[...new Set([...frames.keys(),...chapter.unavailable])].sort((a,b)=>a-b);
-  const missing=item('p','',$('reader'));
-  const pager=item('nav','',$('reader'));pager.className='pager';pager.setAttribute('aria-label','Sayfa gezintisi');
-  const prev=item('button','← Önceki',pager);
-  const count=item('span','',pager);count.setAttribute('aria-live','polite');
-  const next=item('button','Sonraki →',pager);
-  const dots=item('div','',pager);dots.className='page-dots';
-  const dotsByNumber=new Map();
-  let selected=0, touch;
-  function go(index){
-    if(index<0||index>=numbers.length)return;
-    selected=index;
-    const number=numbers[index];
-    for(const [key,frame] of frames)frame.hidden=key!==number;
-    for(const [key,button] of dotsByNumber)button.setAttribute('aria-current',String(key===number));
-    count.textContent=(index+1)+' / '+numbers.length;
-    missing.hidden=frames.has(number);
-    missing.textContent='Sayfa '+number+' kaynakta yüklenemedi.';
-    prev.disabled=index===0;next.disabled=index===numbers.length-1;
-  }
-  for(const [index,number] of numbers.entries()){
-    const dot=item('button',String(number),dots);dotsByNumber.set(number,dot);
-    if(!frames.has(number)){dot.className='unavailable';dot.setAttribute('aria-label','Sayfa '+number+' eksik');}
-    dot.onclick=()=>go(index);
-  }
-  prev.onclick=()=>go(selected-1);next.onclick=()=>go(selected+1);
-  const area=$('reader');
-  area.ontouchstart=event=>{touch=event.changedTouches[0];};
-  area.ontouchend=event=>{
-    if(!pager.isConnected||!touch||area.querySelector('.edit-panel')||event.target.closest('button, a, .pager'))return;
-    const end=event.changedTouches[0], dx=end.clientX-touch.clientX,dy=end.clientY-touch.clientY;
-    if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.4)go(selected+(dx<0?1:-1));
-  };
-  document.onkeydown=event=>{
-    if(!pager.isConnected||area.querySelector('.edit-panel')||event.target.closest('input,textarea,select,dialog'))return;
-    if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
-      event.preventDefault();go(selected+(event.key==='ArrowRight'?1:-1));
-    }
-  };
-  go(0);
-}
-
-async function editBalloon(chapter,index,image,section,edit) {
-  if (edit.disabled) return;
-  edit.disabled=true;
-  const page=chapter.pages[index];
-  try {
-    const bitmap=await createImageBitmap(typeof page.blob==="string"?await (await fetch(page.blob)).blob():page.blob);
-    if(current!==chapter || !image.isConnected){bitmap.close();return;}
-    const canvas=document.createElement('canvas');
-    canvas.width=bitmap.width;canvas.height=bitmap.height;
-    const ctx=canvas.getContext('2d');
-    ctx.drawImage(bitmap,0,0);bitmap.close();
-    const panel=item('div','',section);
-    panel.className='edit-panel';
-    const select=item('select','',panel);
-    item('option','Elle yaz',select).value='';
-    for(const missing of page.missing) item('option',missing,select).value=missing;
-    const field=item('textarea','',panel);
-    field.placeholder='Türkçe metin';
-    select.onchange=()=>{field.value=select.value;};
-    const apply=item('button','Balona yaz ve kaydet',panel);
-    const cancel=item('button','İptal',panel);
-    item('p','Görselde İngilizce yazının etrafına bir dikdörtgen çiz.',panel);
-    image.hidden=true;
-    section.append(canvas);
-    canvas.style.touchAction='none';
-    const point=e=>{
-      const bounds=canvas.getBoundingClientRect();
-      return {x:Math.round(Math.max(0,Math.min(canvas.width,(e.clientX-bounds.x)*canvas.width/bounds.width))),
-        y:Math.round(Math.max(0,Math.min(canvas.height,(e.clientY-bounds.y)*canvas.height/bounds.height)))};
-    };
-    let start,box;
-    canvas.onpointerdown=e=>{start=point(e);canvas.setPointerCapture(e.pointerId);};
-    canvas.onpointerup=e=>{
-      if(!start)return;
-      const end=point(e);
-      box={x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),right:Math.max(start.x,end.x),bottom:Math.max(start.y,end.y)};
-      start=null;
-      panel.lastElementChild.textContent='Alan seçildi. Türkçe metni girip kaydet.';
-    };
-    cancel.onclick=()=>{panel.remove();canvas.remove();image.hidden=false;edit.disabled=false;};
-    apply.onclick=async()=>{
-      if(!box || box.right-box.x<8 || box.bottom-box.y<8 || !field.value.trim()) {
-        panel.lastElementChild.textContent='Bir alan seç ve Türkçe metni gir.';
-        return;
-      }
-      apply.disabled=true;
-      paintText(canvas,[{box,tr:field.value.trim()}]);
-      try {
-        const blob=await encode(canvas);
-        const pages=chapter.pages.map((old,i)=>i!==index?old:{...old,blob,missing:old.missing.filter(text=>text!==select.value)});
-        const updated={...chapter,pages};
-        if(chapter.pages.some(page=>typeof page.blob!=='string')){
-          chapter.pages=pages;
-          image.src=URL.createObjectURL(blob);
-          urls.push(image.src);
-          cancel.click();
-          barLabel.textContent='Sayfa '+page.number+(pages[index].missing.length?' · '+pages[index].missing.length+' metin kaldı':'');
-          section.querySelector('.unmatched')?.remove();
-          if(pages[index].missing.length)item('small',pages[index].missing.join(' / '),section).className='unmatched';
-          return;
-        }
-        await database('readwrite',store=>store.put(updated));
-        chapters=chapters.map(old=>old.id===updated.id?updated:old);
-        showChapter(await api("/api/chapters/"+updated.id));
-      } catch(error) {
-        panel.lastElementChild.textContent='Kaydedilemedi · '+error.message;
-        apply.disabled=false;
-      }
-    };
-  } catch(error) {edit.disabled=false; $('status').textContent=error.message;}
-}
-
-function encode(canvas) {
-  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),'image/webp',.94));
-}
-async function createChapter(event) {
-  event.preventDefault();
-  if(!admin)return;
-  const name=$('manga-name').value.trim(), number=String(Number($('chapter-number').value));
-  const file=$('source').files[0], address=$('chapter-url').value.trim();
-  if((!file && !address) || !name || !Number.isFinite(Number(number)) || Number(number)<=0) return;
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([seriesKey(name),number]))); const id=Array.from(new Uint8Array(digest).slice(0,16),byte=>byte.toString(16).padStart(2,"0")).join("");
-  if(chapters.some(chapter=>chapter.id===id) && !confirm('Bu bölüm zaten var. Yeni dosyayla güncellensin mi?')) return;
-  const submit=$('start'), status=$('status');
-  submit.disabled=true;
-  let worker,translator;
-  const pages=[], unavailable=[];
-  try {
-    let archive;
-    if(address) {
-      const url=new URL(address);
-      if(url.protocol!=='https:') throw Error('HTTPS bölüm bağlantısı gir.');
-      status.textContent='Bölüm bağlantısı açılıyor…';
-      const response=await fetch('/api/source?kind=html&url='+encodeURIComponent(url.href),{signal:AbortSignal.timeout(15000)});
-      if(!response.ok) throw Error((await response.json().catch(()=>null))?.error || 'Kaynak isteği başarısız · '+response.status);
-      archive={html:await response.text(),base:response.headers.get('X-Source-URL')||url.href,images:new Map()};
-    } else archive=unpackArchive(await file.text());
-    const candidates=getPages(archive.html);
-    const known=candidates.some(img=>(img.getAttribute('src')||'').includes('/my-avatars-path-to-greatness/1/78a4b1.webp'));
-    const ordered=candidates.filter(img=>!(known && (img.getAttribute('src')||'').includes('/e02119.webp')));
-    if(!ordered.length) throw Error('Arşivde manga sayfası bulunamadı.');
-    if($('auto').checked) {
-      if(!known && typeof window.Translator?.create==='function') {
-        const options={sourceLanguage:'en',targetLanguage:'tr'};
-        try {
-          const availability=await Translator.availability(options);
-          if(availability!=='unavailable') {
-            translator=await Translator.create({...options,monitor(monitor){
-              monitor.addEventListener('downloadprogress',event=>{
-                status.textContent='Çeviri modeli indiriliyor · %'+Math.round(event.loaded*100);
-              });
-            }});
-          }
-        } catch {}
-      }
-      try {
-        status.textContent='Metin tanıma hazırlanıyor…';
-        worker=await window.Tesseract.createWorker('eng');
-        await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});
-      } catch {if(worker) await worker.terminate().catch(()=>{});worker=null;}
-    }
-    for(const [index,img] of ordered.entries()) {
-      const pageNumber=index+1;
-      status.textContent=pageNumber+' / '+ordered.length+' sayfa işleniyor…';
-      const original=await imageFor(img,archive,new Map()).catch(()=>null);
-      if(!original){unavailable.push(pageNumber);continue;}
-      const entries=known?(script[index]?.split('\n')||[]):[];
-      const page={number:pageNumber,blob:original,missing:entries.map(entry=>entry.split('|')[1])};
-      if(worker && (entries.length || translator)) {
-        let canvas;
-        try {
-          const bitmap=await createImageBitmap(original);
-          canvas=document.createElement('canvas');
-          canvas.width=bitmap.width;canvas.height=bitmap.height;
-          canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
-          if(entries.length) {
-            const words=await readWords(worker,canvas);
-            const missing=letter(canvas,entries,words);
-            if(missing.length<entries.length) page.blob=await encode(canvas);
-            page.missing=missing;
-          } else {
-            const groups=await readGroups(worker,canvas);
-            const placements=[];
-            for(const {text,box} of groups) {
-              try {placements.push({box,tr:await translator.translate(text)});} catch {page.missing.push(text);}
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KuroManga | Yeni Nesil Dijital Manga Platformu</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP & Bangers (Manga efektleri için) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+JP:wght@700;900&display=swap" rel="stylesheet">
+    <!-- FontAwesome İkon Kütüphanesi -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        jp: ['Noto Sans JP', 'sans-serif'],
+                        comic: ['Bangers', 'cursive'],
+                    },
+                    colors: {
+                        kuro: {
+                            950: '#07080b',
+                            900: '#0d0f14',
+                            800: '#141821',
+                            700: '#1e2432',
+                            accent: '#e11d48', // Crimson Rose
+                            accentHover: '#be123c',
+                            gold: '#f59e0b'
+                        }
+                    }
+                }
             }
-            if(placements.length){paintText(canvas,placements);page.blob=await encode(canvas);}
-          }
-        } catch {status.textContent='Sayfa '+pageNumber+' için özgün görsel saklandı.';}
-        finally {if(canvas)canvas.width=canvas.height=0;}
-      }
-      pages.push(page);
-    }
-    if(!pages.length) throw Error('Arşivde açılabilir görsel bulunamadı. Görselleri içeren MHTML yükle.');
-    const chapter={id,name,number,pages,unavailable};
-    showChapter(chapter);
-    const publish=item('button','Bölümü yayımla',$('reader'));
-    publish.dataset.publish='yes';
-    status.textContent=pages.length+' / '+ordered.length+' sayfa hazır. Önizlemeyi kontrol et.';
-    publish.onclick=async()=>{
-      publish.disabled=true;
-      try{
-        await database('readwrite',store=>store.put(chapter));
-        chapters=[...chapters.filter(chapter=>chapter.id!==id),chapter];
-    home();
-    const translationStatus=$('auto').checked && (!worker || (!known && !translator))?' · Otomatik çeviri için uygun tarayıcı desteği bulunamadı. Balonları okuyucudan düzenleyebilirsin.':'';
-        status.textContent=pages.length+' / '+ordered.length+' sayfa yayımlandı.'+translationStatus;
-      }catch(error){status.textContent=error.message;publish.disabled=false;}
-    };
-  } catch(error) {status.textContent=error.message || 'Bölüm oluşturulamadı.';}
-  finally {
-    if(worker)await worker.terminate().catch(()=>{});
-    translator?.destroy();
-    submit.disabled=false;
-  }
-}
-async function readGroups(worker,canvas) {
-  const slice=document.createElement('canvas');
-  slice.width=canvas.width;
-  const groups=[];
-  for(let top=0;top<canvas.height;top+=1450){
-    const from=Math.max(0,top-100);
-    slice.height=Math.min(canvas.height-from,top-from+1550);
-    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
-    const {data}=await worker.recognize(slice,{}, {blocks:true,text:false});
-    for(const block of data.blocks || []) for(const paragraph of block.paragraphs){
-      const {x0,x1,y0,y1}=paragraph.bbox;
-      const mid=from+(y0+y1)/2;
-      const text=paragraph.text.trim();
-      if(mid<top || mid>=top+1450 || !/[a-z]{2}/i.test(text) || paragraph.confidence<55) continue;
-      groups.push({text,box:{x:Math.max(0,x0-3),right:Math.min(canvas.width,x1+3),y:Math.max(0,from+y0-3),bottom:Math.min(canvas.height,from+y1+3)}});
-    }
-  }
-  return groups;
-}
-$('upload').onsubmit=createChapter;
-database('readonly',store=>store.getAll()).then(result=>{chapters=result;home();}).catch(error=>{$('status').textContent=error.message;});
+        }
+    </script>
 
-</script></html>
+    <style>
+        /* Özel Kaydırma Çubuğu */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0d0f14;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #272e3f;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #e11d48;
+        }
+
+        /* Manga Sayfası Gölgeleri ve Dokusu */
+        .manga-page-shadow {
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+        }
+
+        /* Yumuşak Geçişler */
+        .card-hover {
+            transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+        }
+        .card-hover:hover {
+            transform: translateY(-6px);
+        }
+
+        /* Toast Animasyonu */
+        @keyframes slideUpFade {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .toast-enter {
+            animation: slideUpFade 0.3s ease forwards;
+        }
+    </style>
+</head>
+<body class="bg-kuro-950 text-slate-200 font-sans antialiased selection:bg-kuro-accent selection:text-white overflow-x-hidden">
+
+    <!-- ==================== ÜST MENÜ (NAVBAR) ==================== -->
+    <header class="sticky top-0 z-40 bg-kuro-950/90 backdrop-blur-md border-b border-slate-800/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 md:h-20 gap-4">
+                
+                <!-- Sol: Logo ve Navigasyon Linkleri -->
+                <div class="flex items-center gap-8">
+                    <a href="#" onclick="resetAllFilters(); return false;" class="flex items-center gap-2.5 group">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-rose-800 flex items-center justify-center shadow-lg shadow-rose-600/20 group-hover:scale-105 transition-transform">
+                            <span class="font-jp font-black text-white text-xl leading-none">黒</span>
+                        </div>
+                        <div class="flex flex-col">
+                            <span class="font-black text-xl tracking-tight text-white leading-none">KURO<span class="text-kuro-accent">MANGA</span></span>
+                            <span class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold mt-0.5">Dijital Kütüphane</span>
+                        </div>
+                    </a>
+
+                    <!-- Masaüstü Menü -->
+                    <nav class="hidden md:flex items-center gap-1">
+                        <button onclick="resetAllFilters()" class="px-3.5 py-2 rounded-lg text-sm font-medium text-white bg-slate-800/60 hover:bg-slate-800 transition-colors">
+                            Ana Sayfa
+                        </button>
+                        <button onclick="quickFilterPopular()" class="px-3.5 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors">
+                            Popüler
+                        </button>
+                        
+                        <!-- Türler Açılır Menü (Dropdown) -->
+                        <div class="relative group" id="genreDropdownWrapper">
+                            <button onclick="toggleGenreMenu()" class="px-3.5 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors flex items-center gap-1.5">
+                                <span>Türler</span>
+                                <i class="fa-solid fa-chevron-down text-[10px] transition-transform duration-200" id="genreChevron"></i>
+                            </button>
+                            <div id="genreDropdownMenu" class="hidden absolute left-0 mt-2 w-56 rounded-2xl bg-kuro-800 border border-slate-700/80 shadow-2xl py-2 z-50">
+                                <div class="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-700/50 mb-1">
+                                    Kategori Seçin
+                                </div>
+                                <button onclick="selectGenreFromNav('Tümü')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400 flex items-center justify-between">
+                                    <span>Tüm Türler</span>
+                                    <span class="text-xs text-slate-500">8</span>
+                                </button>
+                                <button onclick="selectGenreFromNav('Aksiyon')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Aksiyon</button>
+                                <button onclick="selectGenreFromNav('Fantastik')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Fantastik</button>
+                                <button onclick="selectGenreFromNav('Bilim Kurgu')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Bilim Kurgu</button>
+                                <button onclick="selectGenreFromNav('Dram')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Dram</button>
+                                <button onclick="selectGenreFromNav('Romantik')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Romantik</button>
+                                <button onclick="selectGenreFromNav('Gizem')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Gizem</button>
+                            </div>
+                        </div>
+                    </nav>
+                </div>
+
+                <!-- Sağ: Canlı Arama Çubuğu ve Favoriler -->
+                <div class="flex items-center gap-3 flex-1 md:flex-initial justify-end">
+                    <div class="relative w-full max-w-xs sm:max-w-sm md:w-64 lg:w-80">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input 
+                            type="text" 
+                            id="searchInput" 
+                            oninput="handleSearch(this.value)"
+                            placeholder="Seri, yazar veya tür ara..." 
+                            class="w-full bg-kuro-800/90 border border-slate-700/80 focus:border-kuro-accent rounded-xl pl-10 pr-8 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/20 transition-all"
+                        >
+                        <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1">
+                            <i class="fa-solid fa-xmark text-xs"></i>
+                        </button>
+                    </div>
+
+                    <!-- Yer İmleri / Favoriler Butonu -->
+                    <button 
+                        id="favoritesToggleBtn"
+                        onclick="toggleFavoritesFilter()" 
+                        title="Favorilerim"
+                        class="relative flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-kuro-800 hover:bg-slate-700/80 border border-slate-700/80 text-sm font-medium transition-all shrink-0"
+                    >
+                        <i class="fa-solid fa-bookmark text-kuro-accent"></i>
+                        <span class="hidden sm:inline">Favoriler</span>
+                        <span id="favCountBadge" class="inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-rose-600 text-white min-w-[20px]">
+                            0
+                        </span>
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </header><a href="/yonetim.html" class="fixed bottom-4 right-4 z-40 rounded-xl bg-rose-700 px-4 py-2 text-white">Yönetim paneli</a>
+
+    <!-- ==================== ANA İÇERİK ALANI ==================== -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 space-y-10">
+
+        <!-- HERO / ÖNE ÇIKANLAR BÖLÜMÜ -->
+        <section id="heroSection" class="hidden relative rounded-3xl overflow-hidden bg-kuro-800 border border-slate-800 shadow-2xl">
+            <!-- Arka Plan Gradyan & Desen -->
+            <div class="absolute inset-0 bg-gradient-to-r from-kuro-950 via-kuro-900/95 to-rose-950/40 z-0"></div>
+            <div class="absolute -right-24 -top-24 w-96 h-96 bg-rose-600/15 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="absolute left-1/3 -bottom-24 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+            <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 p-6 sm:p-8 lg:p-10 items-center">
+                
+                <!-- Sol: Öne Çıkan Seri Bilgileri -->
+                <div class="lg:col-span-7 space-y-5">
+                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-bold uppercase tracking-wider">
+                        <i class="fa-solid fa-fire"></i> Haftanın Öne Çıkan Serisi
+                    </div>
+
+                    <h1 class="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight">
+                        <span id="featuredTitle"></span>
+                    </h1>
+
+                    <p id="featuredDetails" class="text-slate-300"></p><div class="flex flex-wrap items-center gap-3 pt-2">
+                        <button id="featuredRead" class="px-6 py-3.5 rounded-xl bg-kuro-accent hover:bg-kuro-accentHover text-white font-bold text-sm shadow-lg shadow-rose-600/30 flex items-center gap-2.5 transition-all hover:scale-[1.02] active:scale-[0.98]">
+                            <i class="fa-solid fa-book-open"></i>
+                            <span>Hemen Oku</span>
+                        </button>
+                        <button id="featuredSeries" class="px-5 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm border border-slate-700 flex items-center gap-2 transition-all">
+                            <i class="fa-solid fa-circle-info text-slate-400"></i>
+                            <span>Seri Detayları</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Sağ: Özel Manga Tarzı SVG Kapak İllüstrasyonu -->
+                <div class="lg:col-span-5 flex justify-center lg:justify-end">
+                    <div id="featuredCover" class="cursor-pointer group relative w-64 sm:w-72 aspect-[3/4] rounded-2xl overflow-hidden border-2 border-slate-700/80 shadow-2xl transform lg:rotate-2 group-hover:rotate-0 transition-all duration-300">
+                        
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-center pb-4">
+                            <span class="px-4 py-1.5 rounded-full bg-rose-600 text-white text-xs font-bold shadow-lg">İncele</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ANA GRID: SOL KATALOG + SAĞ POPÜLER YAN PANEL -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+            <!-- SOL SÜTUN: FİLTRELEME VE MANGA KARTLARI (8 Sütun) -->
+            <div class="lg:col-span-8 space-y-6">
+                
+                <!-- Filtre ve Sıralama Kontrol Barı -->
+                <div class="bg-kuro-900/90 border border-slate-800 rounded-2xl p-4 space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <span class="w-1.5 h-6 rounded-full bg-kuro-accent"></span>
+                            <h2 id="catalogHeading" class="text-lg sm:text-xl font-bold text-white">Güncel Seriler</h2>
+                            <span id="resultCountText" class="text-xs font-medium px-2 py-0.5 rounded-md bg-slate-800 text-slate-400">8 seri</span>
+                        </div>
+
+                        <!-- Sıralama Dropdown -->
+                        <div class="flex items-center gap-2">
+                            <label for="sortSelect" class="text-xs text-slate-400 font-medium whitespace-nowrap">
+                                <i class="fa-solid fa-arrow-down-wide-short mr-1"></i> Sırala:
+                            </label>
+                            <select 
+                                id="sortSelect" 
+                                onchange="handleSortChange(this.value)"
+                                class="bg-kuro-800 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-kuro-accent cursor-pointer"
+                            >
+                                <option value="popular">Popülerlik</option>
+                                <option value="newest">Yeni Eklenenler</option>
+                                <option value="rating">En Yüksek Puan</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Tür Filtre Hapları (Pills) -->
+                    <div id="genrePillsContainer" class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                        <!-- JavaScript ile dinamik oluşturulacak -->
+                    </div>
+                </div>
+
+                <!-- Manga Kartları Gridi -->
+                <div id="mangaGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5">
+                    <!-- JavaScript ile kartlar buraya render edilecek -->
+                </div>
+
+                <!-- Boş Sonuç Durumu -->
+                <div id="emptyState" class="hidden bg-kuro-900 border border-slate-800 rounded-2xl p-10 text-center space-y-3">
+                    <div class="w-14 h-14 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto text-2xl">
+                        <i class="fa-regular fa-face-frown-open"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-white">Aradığınız kriterlere uygun seri bulunamadı</h3>
+                    <p class="text-sm text-slate-400 max-w-md mx-auto">Farklı bir tür seçebilir, arama kelimesini değiştirebilir veya tüm filtreleri sıfırlayabilirsiniz.</p>
+                    <button onclick="resetAllFilters()" class="mt-2 px-4 py-2 rounded-xl bg-kuro-accent hover:bg-kuro-accentHover text-white text-sm font-semibold transition-colors">
+                        Filtreleri Temizle
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- SAĞ SÜTUN: HAFTANIN EN İYİLERİ YAN PANELİ (4 Sütun) -->
+            <aside class="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
+                
+                <!-- Popüler Seriler Kutusu -->
+                <div class="bg-kuro-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                                <i class="fa-solid fa-crown"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-white text-base leading-tight">Haftanın En İyileri</h3>
+                                <p class="text-[11px] text-slate-400">En çok okunan ilk 5 seri</p>
+                            </div>
+                        </div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded">Top 5</span>
+                    </div>
+
+                    <div id="topSidebarList" class="space-y-3">
+                        <!-- JavaScript ile Top 5 listesi buraya eklenecek -->
+                    </div>
+                </div>
+
+                <!-- Hızlı Okuma İpucu / Duyuru Kartı -->
+                <div class="rounded-2xl bg-gradient-to-br from-slate-800/90 to-kuro-900 border border-slate-700/60 p-5 space-y-2.5">
+                    <div class="flex items-center gap-2 text-rose-400 font-bold text-xs uppercase tracking-wider">
+                        <i class="fa-solid fa-bolt"></i> Okuyucu Modu Özelliği
+                    </div>
+                    <h4 class="text-white font-bold text-sm">Webtoon & Çift Sayfa Desteği</h4>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Herhangi bir serinin bölümüne tıklayarak yüksek çözünürlüklü manga panellerini <strong class="text-slate-200">Tek Sayfa</strong>, <strong class="text-slate-200">Çift Sayfa</strong> veya <strong class="text-slate-200">Webtoon (Dikey)</strong> modunda klavye ok tuşlarıyla okuyabilirsiniz.
+                    </p>
+                </div>
+
+            </aside>
+
+        </div>
+    </main>
+
+    <!-- ==================== FOOTER ==================== -->
+    <footer class="border-t border-slate-800/80 bg-kuro-900/50 mt-16">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+            <div class="flex items-center gap-2">
+                <span class="font-black text-white text-sm">KURO<span class="text-kuro-accent">MANGA</span></span>
+                <span>•</span>
+                <span>© 2026 Tüm hakları saklıdır.</span>
+            </div>
+            <div class="flex items-center gap-5">
+                <a href="#" onclick="resetAllFilters(); return false;" class="hover:text-white transition-colors">Kütüphane</a>
+                <a href="#" onclick="quickFilterPopular(); return false;" class="hover:text-white transition-colors">Popüler Seriler</a>
+                <a href="#" onclick="toggleFavoritesFilter(); return false;" class="hover:text-white transition-colors">Favorilerim</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ==================== SERİ DETAY MODALI ==================== -->
+    <div id="seriesModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center">
+        <div class="relative w-full max-w-4xl bg-kuro-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+            
+            <!-- Modal Üst Kapatma Butonu -->
+            <button onclick="closeSeriesModal()" class="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-slate-900/90 hover:bg-rose-600 text-slate-300 hover:text-white border border-slate-700 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+
+            <!-- Kaydırılabilir İçerik -->
+            <div id="seriesModalContent" class="overflow-y-auto p-5 sm:p-8 space-y-6">
+                <!-- JavaScript ile dinamik doldurulacak -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== İNTERAKTİF MANGA OKUYUCU (READER VIEW) ==================== -->
+    <div id="readerModal" class="hidden fixed inset-0 z-50 bg-kuro-950 flex flex-col">
+        
+        <!-- Okuyucu Üst Kontrol Çubuğu -->
+        <div class="bg-kuro-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            
+            <!-- Sol: Kapat ve Seri/Bölüm Bilgisi -->
+            <div class="flex items-center gap-3 min-w-0">
+                <button onclick="closeReader()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors shrink-0">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    <span class="hidden sm:inline">Seriye Dön</span>
+                </button>
+                <div class="truncate">
+                    <h3 id="readerSeriesTitle" class="text-white font-bold text-sm sm:text-base truncate">Seri Adı</h3>
+                    <p id="readerSubtitle" class="text-xs text-slate-400">Bölüm 1 • Sayfa 1 / 5</p>
+                </div>
+            </div>
+
+            <!-- Orta: Bölüm Seçici & Önceki/Sonraki Bölüm -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button id="prevChapterBtn" onclick="changeChapter(-1)" class="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 text-xs font-medium transition-colors" title="Önceki Bölüm">
+                    <i class="fa-solid fa-backward-step"></i>
+                    <span class="hidden md:inline ml-1">Önceki Bölüm</span>
+                </button>
+                
+                <select id="chapterSelectDropdown" onchange="selectChapterFromReader(this.value)" class="bg-kuro-800 border border-slate-700 text-white text-xs sm:text-sm rounded-xl px-2.5 py-2 focus:outline-none focus:border-kuro-accent cursor-pointer">
+                    <!-- JS ile doldurulacak -->
+                </select>
+
+                <button id="nextChapterBtn" onclick="changeChapter(1)" class="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 text-xs font-medium transition-colors" title="Sonraki Bölüm">
+                    <span class="hidden md:inline mr-1">Sonraki Bölüm</span>
+                    <i class="fa-solid fa-forward-step"></i>
+                </button>
+            </div>
+
+            <!-- Sağ: Okuma Modu Seçenekleri -->
+            <div class="flex items-center bg-kuro-800 p-1 rounded-xl border border-slate-700/80">
+                <button id="modeSingleBtn" onclick="setReaderMode('single')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-kuro-accent text-white" title="Tek Sayfa Modu">
+                    <i class="fa-regular fa-file mr-1"></i><span class="hidden sm:inline">Tek Sayfa</span>
+                </button>
+                <button id="modeDoubleBtn" onclick="setReaderMode('double')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white" title="Çift Sayfa Modu">
+                    <i class="fa-solid fa-book-open mr-1"></i><span class="hidden sm:inline">Çift Sayfa</span>
+                </button>
+                <button id="modeWebtoonBtn" onclick="setReaderMode('webtoon')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white" title="Webtoon Dikey Kaydırma">
+                    <i class="fa-solid fa-arrows-up-down mr-1"></i><span class="hidden sm:inline">Webtoon</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Okuma İlerleme Çubuğu -->
+        <div class="w-full h-1.5 bg-slate-900 shrink-0">
+            <div id="readerProgressBar" class="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-300" style="width: 20%;"></div>
+        </div>
+
+        <!-- Manga Sayfa Görüntüleme Alanı -->
+        <div id="readerCanvasArea" class="flex-1 overflow-y-auto overflow-x-hidden bg-[#060709] relative flex flex-col items-center justify-start p-3 sm:p-6 select-none">
+            <!-- Sayfalar buraya dinamik olarak eklenecek -->
+        </div>
+
+        <!-- Okuyucu Alt Sayfa Navigasyon Barı (Tek ve Çift Sayfa modları için) -->
+        <div id="readerBottomBar" class="bg-kuro-900/95 border-t border-slate-800 px-4 py-3 flex items-center justify-center gap-4 shrink-0">
+            <button id="prevPageBtn" onclick="changePage(-1)" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
+                <i class="fa-solid fa-chevron-left"></i> Önceki Sayfa
+            </button>
+            
+            <span id="pageIndicatorText" class="text-xs sm:text-sm font-bold text-slate-300 min-w-[100px] text-center">
+                Sayfa 1 / 5
+            </span>
+
+            <button id="nextPageBtn" onclick="changePage(1)" class="px-4 py-2 rounded-xl bg-kuro-accent hover:bg-kuro-accentHover disabled:opacity-40 disabled:pointer-events-none text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
+                Sonraki Sayfa <i class="fa-solid fa-chevron-right"></i>
+            </button>
+        </div>
+
+    </div>
+
+    <!-- ==================== BİLDİRİM TOAST KONTEYNERİ ==================== -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- ==================== JAVASCRIPT UYGULAMA MANTIĞI ==================== -->
+    <script>
+        // 1. MANGA VERİTABANI (Zengin Türkçe İçerik & Özel SVG Kapak Parametreleri)
+        let MANGA_DATA = [];
+        const favoriteNames = JSON.parse(localStorage.getItem("manga_series_favorites") || "[]");
+        const GENRES = ["Tümü", "Aksiyon", "Fantastik", "Bilim Kurgu", "Dram", "Romantik", "Gizem"];
+
+        // 2. UYGULAMA DURUMU (STATE)
+        let state = {
+            selectedGenre: "Tümü",
+            searchQuery: "",
+            sortBy: "popular",
+            onlyFavorites: false,
+            favorites: [],
+            activeSeriesId: null,
+            reader: {
+                seriesId: null,
+                chapterNum: 1,
+                currentPage: 0,
+                totalPages: 5,
+                mode: "single" // 'single' | 'double' | 'webtoon'
+            }
+        };
+
+        // 3. SVG KAPAK SANATI OLUŞTURUCU
+        function saveFavorites() {
+            localStorage.setItem("manga_series_favorites", JSON.stringify(MANGA_DATA.filter(m=>state.favorites.includes(m.id)).map(m=>seriesKey(m.title))));
+            updateFavBadge();
+        }
+
+        function updateFavBadge() {
+            const badge = document.getElementById("favCountBadge");
+            if (badge) badge.textContent = state.favorites.length;
+        }
+
+        function toggleFavorite(event, seriesId) {
+            if (event) event.stopPropagation();
+            const manga = MANGA_DATA.find(m => m.id === seriesId);
+            if (!manga) return;
+
+            const idx = state.favorites.indexOf(seriesId);
+            if (idx > -1) {
+                state.favorites.splice(idx, 1);
+                showToast(`"${escapeText(manga.title)}" favorilerden çıkarıldı.`, "info");
+            } else {
+                state.favorites.push(seriesId);
+                showToast(`"${escapeText(manga.title)}" favorilere eklendi!`, "success");
+            }
+
+            saveFavorites();
+            renderMangaGrid();
+            if (state.activeSeriesId === seriesId) {
+                openSeriesModal(seriesId);
+            }
+        }
+
+        function toggleFavoritesFilter() {
+            state.onlyFavorites = !state.onlyFavorites;
+            const btn = document.getElementById("favoritesToggleBtn");
+            if (state.onlyFavorites) {
+                btn.classList.add("ring-2", "ring-rose-500", "bg-rose-950/40");
+            } else {
+                btn.classList.remove("ring-2", "ring-rose-500", "bg-rose-950/40");
+            }
+            renderMangaGrid();
+        }
+
+        // 6. FİLTRELEME & SIRALAMA FONKSİYONLARI
+        function renderGenrePills() {
+            const container = document.getElementById("genrePillsContainer");
+            container.innerHTML = GENRES.map(genre => {
+                const isActive = state.selectedGenre === genre;
+                return `
+                    <button 
+                        onclick="selectGenre('${genre}')"
+                        class="px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                            isActive 
+                            ? "bg-kuro-accent text-white shadow-md shadow-rose-600/25" 
+                            : "bg-kuro-800 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700/70"
+                        }"
+                    >
+                        ${genre}
+                    </button>
+                `;
+            }).join("");
+        }
+
+        function selectGenre(genre) {
+            state.selectedGenre = genre;
+            renderGenrePills();
+            renderMangaGrid();
+        }
+
+        function selectGenreFromNav(genre) {
+            selectGenre(genre);
+            toggleGenreMenu(false);
+            document.getElementById("catalogHeading").scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        function toggleGenreMenu(forceState) {
+            const menu = document.getElementById("genreDropdownMenu");
+            const chevron = document.getElementById("genreChevron");
+            const isHidden = menu.classList.contains("hidden");
+            const shouldShow = typeof forceState === "boolean" ? forceState : isHidden;
+
+            if (shouldShow) {
+                menu.classList.remove("hidden");
+                chevron.classList.add("rotate-180");
+            } else {
+                menu.classList.add("hidden");
+                chevron.classList.remove("rotate-180");
+            }
+        }
+
+        // Dışarı tıklanınca tür menüsünü kapat
+        document.addEventListener("click", (e) => {
+            const wrapper = document.getElementById("genreDropdownWrapper");
+            if (wrapper && !wrapper.contains(e.target)) {
+                toggleGenreMenu(false);
+            }
+        });
+
+        function handleSearch(value) {
+            state.searchQuery = value.trim().toLowerCase();
+            const clearBtn = document.getElementById("clearSearchBtn");
+            if (state.searchQuery.length > 0) {
+                clearBtn.classList.remove("hidden");
+            } else {
+                clearBtn.classList.add("hidden");
+            }
+            renderMangaGrid();
+        }
+
+        function clearSearch() {
+            const input = document.getElementById("searchInput");
+            input.value = "";
+            handleSearch("");
+        }
+
+        function handleSortChange(value) {
+            state.sortBy = value;
+            renderMangaGrid();
+        }
+
+        function quickFilterPopular() {
+            state.onlyFavorites = false;
+            document.getElementById("favoritesToggleBtn").classList.remove("ring-2", "ring-rose-500", "bg-rose-950/40");
+            state.selectedGenre = "Tümü";
+            state.sortBy = "popular";
+            document.getElementById("sortSelect").value = "popular";
+            renderGenrePills();
+            renderMangaGrid();
+            document.getElementById("catalogHeading").scrollIntoView({ behavior: "smooth" });
+        }
+
+        function resetAllFilters() {
+            state.selectedGenre = "Tümü";
+            state.searchQuery = "";
+            state.sortBy = "popular";
+            state.onlyFavorites = false;
+            document.getElementById("searchInput").value = "";
+            document.getElementById("clearSearchBtn").classList.add("hidden");
+            document.getElementById("sortSelect").value = "popular";
+            document.getElementById("favoritesToggleBtn").classList.remove("ring-2", "ring-rose-500", "bg-rose-950/40");
+            renderGenrePills();
+            renderMangaGrid();
+        }
+
+        // 7. MANGA KARTLARI VE YAN PANEL RENDER
+        function renderMangaGrid() {
+            const grid = document.getElementById("mangaGrid");
+            const emptyState = document.getElementById("emptyState");
+            const heading = document.getElementById("catalogHeading");
+            const countText = document.getElementById("resultCountText");
+
+            let filtered = MANGA_DATA.filter(manga => {
+                const matchesGenre = state.selectedGenre === "Tümü" || manga.genres.includes(state.selectedGenre);
+                const matchesFav = !state.onlyFavorites || state.favorites.includes(manga.id);
+                const matchesSearch = !state.searchQuery || 
+                    manga.title.toLowerCase().includes(state.searchQuery) ||
+                    manga.author.toLowerCase().includes(state.searchQuery) ||
+                    manga.genres.some(g => g.toLowerCase().includes(state.searchQuery));
+                return matchesGenre && matchesFav && matchesSearch;
+            });
+
+            // Sıralama
+            filtered.sort((a, b) => {
+                if (state.sortBy === "rating") return b.rating - a.rating;
+                if (state.sortBy === "newest") return b.addedOrder - a.addedOrder;
+                return b.popularity - a.popularity;
+            });
+
+            // Başlık Güncelleme
+            if (state.onlyFavorites) {
+                heading.textContent = "Favori Serilerim";
+            } else if (state.selectedGenre !== "Tümü") {
+                heading.textContent = `${state.selectedGenre} Mangaları`;
+            } else {
+                heading.textContent = "Güncel Seriler";
+            }
+            countText.textContent = `${filtered.length} seri`;
+
+            if (filtered.length === 0) {
+                grid.innerHTML = "";
+                emptyState.classList.remove("hidden");
+                return;
+            }
+
+            emptyState.classList.add("hidden");
+            grid.innerHTML = filtered.map(manga => {
+                const isFav = state.favorites.includes(manga.id);
+                return `
+                    <article onclick="openSeriesModal(${manga.id})" class="group cursor-pointer bg-kuro-900 border border-slate-800/90 hover:border-rose-500/50 rounded-2xl overflow-hidden flex flex-col card-hover shadow-lg">
+                        <!-- Kapak Alanı -->
+                        <div class="relative aspect-[3/4] overflow-hidden bg-slate-950">
+                            ${generateMangaCoverSVG(manga)}
+                            
+                            <!-- Üst Rozetler -->
+                            <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
+                                <span class="px-2 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-amber-400 text-xs font-bold flex items-center gap-1 border border-white/10">
+                                    <i class="fa-solid fa-star text-[10px]"></i> —
+                                </span>
+                                
+                                <button 
+                                    onclick="toggleFavorite(event, ${manga.id})"
+                                    title="${isFav ? 'Favorilerden Çıkar' : 'Favorilere Ekle'}"
+                                    class="w-8 h-8 rounded-xl backdrop-blur-md flex items-center justify-center transition-all border ${
+                                        isFav 
+                                        ? 'bg-rose-600 text-white border-rose-400/50 shadow-lg shadow-rose-600/40' 
+                                        : 'bg-black/65 text-slate-300 hover:text-white border-white/15 hover:bg-rose-600/80'
+                                    }"
+                                >
+                                    <i class="${isFav ? 'fa-solid' : 'fa-regular'} fa-bookmark text-xs"></i>
+                                </button>
+                            </div>
+
+                            <!-- Alt Durum Etiketi -->
+                            <div class="absolute bottom-2.5 left-2.5">
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                                    manga.status === 'Tamamlandı' 
+                                    ? 'bg-sky-500/90 text-white' 
+                                    : 'bg-emerald-500/90 text-slate-950'
+                                }">
+                                    ${manga.status}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Kart Alt Bilgi -->
+                        <div class="p-3.5 flex-1 flex flex-col justify-between space-y-2.5">
+                            <div>
+                                <h3 class="font-bold text-white text-sm sm:text-base line-clamp-1 group-hover:text-rose-400 transition-colors">
+                                    ${escapeText(manga.title)}
+                                </h3>
+                                <div class="flex flex-wrap gap-1 mt-1.5">
+                                    ${manga.genres.slice(0, 2).map(g => `
+                                        <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-medium">${g}</span>
+                                    `).join("")}
+                                </div>
+                            </div>
+
+                            <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                                <span class="font-bold text-slate-200 bg-slate-800/90 px-2 py-1 rounded-lg">
+                                    Bölüm ${manga.latestChapter}
+                                </span>
+                                <span class="text-slate-400 text-[11px]">
+                                    <i class="fa-regular fa-clock mr-1"></i>${manga.updatedAt}
+                                </span>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join("");
+        }
+
+        function renderTopSidebar() {
+            const container = document.getElementById("topSidebarList");
+            const topFive = [...MANGA_DATA].sort((a, b) => b.popularity - a.popularity).slice(0, 5);
+
+            container.innerHTML = topFive.map((manga, index) => {
+                const rank = index + 1;
+                const rankStyle = rank === 1 
+                    ? "bg-amber-500 text-slate-950 font-black" 
+                    : rank === 2 
+                    ? "bg-slate-300 text-slate-950 font-black" 
+                    : rank === 3 
+                    ? "bg-amber-700 text-white font-black" 
+                    : "bg-slate-800 text-slate-400 font-bold";
+
+                return `
+                    <div onclick="openSeriesModal(${manga.id})" class="group cursor-pointer flex items-center gap-3 p-2 rounded-xl hover:bg-slate-800/70 transition-colors">
+                        <div class="w-7 h-7 rounded-lg ${rankStyle} flex items-center justify-center text-xs shrink-0">
+                            ${rank}
+                        </div>
+                        <div class="w-12 h-16 rounded-lg overflow-hidden shrink-0 border border-slate-700/80">
+                            ${generateMangaCoverSVG(manga)}
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <h4 class="text-sm font-bold text-white truncate group-hover:text-rose-400 transition-colors">
+                                ${escapeText(manga.title)}
+                            </h4>
+                            <p class="text-xs text-slate-400 truncate mt-0.5">
+                                ${manga.genres.join(" • ")}
+                            </p>
+                            <div class="flex items-center gap-2 mt-1 text-[11px]">
+                                <span class="text-amber-400 font-bold"><i class="fa-solid fa-star"></i> ${manga.rating}</span>
+                                <span class="text-slate-600">•</span>
+                                <span class="text-slate-300 font-medium">Bölüm ${manga.latestChapter}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        // 8. SERİ DETAY MODALI
+        function openSeriesModal(seriesId) {
+            const manga = MANGA_DATA.find(m => m.id === seriesId);
+            if (!manga) return;
+
+            state.activeSeriesId = seriesId;
+            const isFav = state.favorites.includes(seriesId);
+            const modal = document.getElementById("seriesModal");
+            const content = document.getElementById("seriesModalContent");
+
+            // Bölümleri ters kronolojik listele (En yeni üstte, Bölüm 1 de mevcut)
+            const sortedChapters = [...manga.chapters].sort((a, b) => b.number - a.number);
+            const firstChapter = sortedChapters[sortedChapters.length - 1].number;
+            const lastChapter = sortedChapters[0].number;
+
+            content.innerHTML = `
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                    <!-- Sol Kapak -->
+                    <div class="md:col-span-4 flex flex-col items-center">
+                        <div class="w-48 sm:w-56 md:w-full aspect-[3/4] rounded-2xl overflow-hidden border-2 border-slate-700 shadow-2xl">
+                            ${generateMangaCoverSVG(manga)}
+                        </div>
+                    </div>
+
+                    <!-- Sağ Bilgiler -->
+                    <div class="md:col-span-8 space-y-4">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${
+                                manga.status === 'Tamamlandı' ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                            }">
+                                ${manga.status}
+                            </span>
+                            <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 text-xs font-bold border border-amber-500/25">
+                                <i class="fa-solid fa-star mr-1"></i>${manga.rating} / 10
+                            </span>
+                        </div>
+
+                        <div>
+                            <h2 class="text-2xl sm:text-3xl font-black text-white">${escapeText(manga.title)}</h2>
+                            <p class="text-xs text-slate-400 mt-0.5">Orijinal Adı: ${manga.altTitle}</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-kuro-800/80 border border-slate-700/60 text-xs">
+                            <div>
+                                <span class="text-slate-400 block">Yazar</span>
+                                <span class="text-white font-semibold">${manga.author}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block">Çizer</span>
+                                <span class="text-white font-semibold">${manga.artist}</span>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap gap-1.5">
+                            ${manga.genres.map(g => `
+                                <span class="px-3 py-1 rounded-lg bg-slate-800 text-slate-200 text-xs font-medium border border-slate-700">${g}</span>
+                            `).join("")}
+                        </div>
+
+                        <p class="text-sm text-slate-300 leading-relaxed">
+                            ${manga.synopsis}
+                        </p>
+
+                        <!-- Aksiyon Butonları -->
+                        <div class="flex flex-wrap items-center gap-3 pt-2">
+                            <button onclick="openReader(${manga.id}, ${firstChapter})" class="px-5 py-3 rounded-xl bg-kuro-accent hover:bg-kuro-accentHover text-white font-bold text-sm shadow-lg shadow-rose-600/25 flex items-center gap-2 transition-all">
+                                <i class="fa-solid fa-play"></i> İlk Bölümü Oku (Bölüm ${firstChapter})
+                            </button>
+                            <button onclick="openReader(${manga.id}, ${lastChapter})" class="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm border border-slate-700 transition-all">
+                                Son Bölüm (${lastChapter})
+                            </button>
+                            <button onclick="toggleFavorite(event, ${manga.id})" class="px-4 py-3 rounded-xl border text-sm font-semibold flex items-center gap-2 transition-all ${
+                                isFav 
+                                ? 'bg-rose-600/20 border-rose-500 text-rose-400' 
+                                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                            }">
+                                <i class="${isFav ? 'fa-solid' : 'fa-regular'} fa-bookmark"></i>
+                                <span>${isFav ? 'Favorilerde' : 'Favorilere Ekle'}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bölüm Listesi -->
+                <div class="pt-4 border-t border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-base font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-list-ul text-kuro-accent"></i> Bölüm Listesi
+                        </h3>
+                        <span class="text-xs text-slate-400">${sortedChapters.length} erişilebilir bölüm</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        ${sortedChapters.map(ch => `
+                            <button onclick="openReader(${manga.id}, ${ch.number})" class="group flex items-center justify-between p-3.5 rounded-xl bg-kuro-800/70 hover:bg-slate-800 border border-slate-700/60 hover:border-rose-500/50 text-left transition-all">
+                                <div class="min-w-0 pr-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-sm font-bold text-white group-hover:text-rose-400 transition-colors">Bölüm ${ch.number}</span>
+                                        <span class="text-[11px] text-slate-400 truncate">— ${ch.title}</span>
+                                    </div>
+                                    <span class="text-[11px] text-slate-500 block mt-0.5">${ch.date}</span>
+                                </div>
+                                <span class="px-2.5 py-1 rounded-lg bg-slate-900 group-hover:bg-kuro-accent text-slate-300 group-hover:text-white text-xs font-semibold transition-colors shrink-0">
+                                    Oku
+                                </span>
+                            </button>
+                        `).join("")}
+                    </div>
+                </div>
+            `;
+
+            modal.classList.remove("hidden");
+            document.body.classList.add("overflow-hidden");
+        }
+
+        function closeSeriesModal() {
+            document.getElementById("seriesModal").classList.add("hidden");
+            state.activeSeriesId = null;
+            if (document.getElementById("readerModal").classList.contains("hidden")) {
+                document.body.classList.remove("overflow-hidden");
+            }
+        }
+
+        // 9. İNTERAKTİF MANGA OKUYUCU (READER VIEW)
+        async function openReader(seriesId, chapterNum) {
+            const manga = MANGA_DATA.find(m => m.id === seriesId);
+            if (!manga) return;
+
+            const selected=manga.chapters.find(ch=>ch.number===Number(chapterNum));
+            if(!selected)return;
+            const request=++readerRequest;
+            let record;
+            try {record=await live("chapters/"+selected.id);}catch(error){showToast(error.message,"info");return;}
+            if(request!==readerRequest)return;
+            const images=new Map(record.pages.map(page=>[page.number,page]));
+            const numbers=[...new Set([...images.keys(),...record.unavailable])].sort((a,b)=>a-b);
+            state.reader.pages=numbers.map(number=>images.get(number)||{number});
+            history.replaceState(null,"","/?bolum="+encodeURIComponent(selected.id));
+            state.reader.seriesId = seriesId;
+            state.reader.chapterNum = Number(chapterNum);
+            state.reader.currentPage = 0;
+            state.reader.totalPages = state.reader.pages.length;
+
+            // Varsa detay modalını gizle
+            document.getElementById("seriesModal").classList.add("hidden");
+            
+            // Okuyucuyu aç
+            const readerModal = document.getElementById("readerModal");
+            readerModal.classList.remove("hidden");
+            document.body.classList.add("overflow-hidden");
+
+            // Üst Başlık ve Bölüm Dropdown doldur
+            document.getElementById("readerSeriesTitle").textContent = manga.title;
+            
+            const sortedChapters = [...manga.chapters].sort((a, b) => a.number - b.number);
+            const dropdown = document.getElementById("chapterSelectDropdown");
+            dropdown.innerHTML = sortedChapters.map(ch => `
+                <option value="${ch.number}" ${ch.number === state.reader.chapterNum ? "selected" : ""}>
+                    Bölüm ${ch.number}: ${ch.title}
+                </option>
+            `).join("");
+
+            updateChapterNavButtons(sortedChapters);
+            renderReaderPages();
+        }
+
+        function closeReader() {
+            readerRequest++;
+            history.replaceState(null,"","/");
+            document.getElementById("readerModal").classList.add("hidden");
+            if (state.reader.seriesId) {
+                openSeriesModal(state.reader.seriesId);
+            } else {
+                document.body.classList.remove("overflow-hidden");
+            }
+        }
+
+        function updateChapterNavButtons(sortedChapters) {
+            const idx = sortedChapters.findIndex(c => c.number === state.reader.chapterNum);
+            document.getElementById("prevChapterBtn").disabled = idx <= 0;
+            document.getElementById("nextChapterBtn").disabled = idx === -1 || idx >= sortedChapters.length - 1;
+        }
+
+        function changeChapter(delta) {
+            const manga = MANGA_DATA.find(m => m.id === state.reader.seriesId);
+            if (!manga) return;
+
+            const sortedChapters = [...manga.chapters].sort((a, b) => a.number - b.number);
+            const idx = sortedChapters.findIndex(c => c.number === state.reader.chapterNum);
+            const nextIdx = idx + delta;
+
+            if (nextIdx >= 0 && nextIdx < sortedChapters.length) {
+                openReader(manga.id, sortedChapters[nextIdx].number);
+            }
+        }
+
+        function selectChapterFromReader(chapterNum) {
+            openReader(state.reader.seriesId, Number(chapterNum));
+        }
+
+        function setReaderMode(mode) {
+            state.reader.mode = mode;
+            state.reader.currentPage = 0;
+
+            // Buton aktiflik stilleri
+            const modes = {
+                single: document.getElementById("modeSingleBtn"),
+                double: document.getElementById("modeDoubleBtn"),
+                webtoon: document.getElementById("modeWebtoonBtn")
+            };
+
+            Object.entries(modes).forEach(([key, btn]) => {
+                if (key === mode) {
+                    btn.className = "px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-kuro-accent text-white";
+                } else {
+                    btn.className = "px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white";
+                }
+            });
+
+            renderReaderPages();
+        }
+
+        function changePage(delta) {
+            const { mode, currentPage, totalPages } = state.reader;
+            if (mode === "webtoon") return;
+
+            const step = mode === "double" ? 2 : 1;
+            const nextPage = currentPage + delta * step;
+
+            if (nextPage >= 0 && nextPage < totalPages) {
+                state.reader.currentPage = nextPage;
+                renderReaderPages();
+                document.getElementById("readerCanvasArea").scrollTo({ top: 0, behavior: "smooth" });
+            } else if (nextPage >= totalPages) {
+                showToast("Bu bölümün son sayfasındasınız.", "info");
+            }
+        }
+
+        function renderReaderPages() {
+            const manga = MANGA_DATA.find(m => m.id === state.reader.seriesId);
+            if (!manga) return;
+
+            const canvasArea = document.getElementById("readerCanvasArea");
+            const bottomBar = document.getElementById("readerBottomBar");
+            const subtitle = document.getElementById("readerSubtitle");
+            const pageIndicator = document.getElementById("pageIndicatorText");
+            const progressBar = document.getElementById("readerProgressBar");
+            const { chapterNum, currentPage, totalPages, mode } = state.reader;
+
+            if (mode === "webtoon") {
+                // Dikey Kesintisiz Akış
+                bottomBar.classList.add("hidden");
+                subtitle.textContent = `Bölüm ${chapterNum} • Webtoon Dikey Mod (${totalPages} Sayfa)`;
+                progressBar.style.width = "100%";
+
+                let allPagesHTML = `<div class="w-full max-w-2xl flex flex-col gap-3 pb-10">`;
+                for (let i = 0; i < totalPages; i++) {
+                    allPagesHTML += generateMangaPageSVG(manga, chapterNum, i);
+                }
+                allPagesHTML += `</div>`;
+                canvasArea.innerHTML = allPagesHTML;
+                canvasArea.scrollTo({ top: 0 });
+                return;
+            }
+
+            bottomBar.classList.remove("hidden");
+
+            if (mode === "double") {
+                const secondPage = currentPage + 1 < totalPages ? currentPage + 1 : null;
+                const displayRange = secondPage !== null ? `${currentPage + 1}-${secondPage + 1}` : `${currentPage + 1}`;
+                const progress = Math.min(100, Math.round(((secondPage !== null ? secondPage + 1 : currentPage + 1) / totalPages) * 100));
+
+                subtitle.textContent = `Bölüm ${chapterNum} • Çift Sayfa (${displayRange} / ${totalPages})`;
+                pageIndicator.textContent = `Sayfa ${displayRange} / ${totalPages}`;
+                progressBar.style.width = `${progress}%`;
+
+                canvasArea.innerHTML = `
+                    <div class="w-full max-w-6xl grid grid-cols-1 md:grid-cols-2 gap-3 items-start my-auto">
+                        <div class="w-full">${generateMangaPageSVG(manga, chapterNum, currentPage)}</div>
+                        ${secondPage !== null ? `<div class="w-full">${generateMangaPageSVG(manga, chapterNum, secondPage)}</div>` : ""}
+                    </div>
+                `;
+
+                document.getElementById("prevPageBtn").disabled = currentPage <= 0;
+                document.getElementById("nextPageBtn").disabled = currentPage + 2 >= totalPages;
+            } else {
+                // Tek Sayfa Modu
+                const progress = Math.round(((currentPage + 1) / totalPages) * 100);
+                subtitle.textContent = `Bölüm ${chapterNum} • Sayfa ${currentPage + 1} / ${totalPages}`;
+                pageIndicator.textContent = `Sayfa ${currentPage + 1} / ${totalPages}`;
+                progressBar.style.width = `${progress}%`;
+
+                canvasArea.innerHTML = `
+                    <div onclick="changePage(1)" title="Sonraki sayfa için tıklayın" class="w-full max-w-2xl cursor-pointer my-auto">
+                        ${generateMangaPageSVG(manga, chapterNum, currentPage)}
+                    </div>
+                `;
+
+                document.getElementById("prevPageBtn").disabled = currentPage <= 0;
+                document.getElementById("nextPageBtn").disabled = currentPage >= totalPages - 1;
+            }
+        }
+
+        // Klavye Ok Tuşları ve ESC Desteği
+        document.addEventListener("keydown", (e) => {
+            const readerOpen = !document.getElementById("readerModal").classList.contains("hidden");
+            const seriesModalOpen = !document.getElementById("seriesModal").classList.contains("hidden");
+
+            if (e.key === "Escape") {
+                if (readerOpen) closeReader();
+                else if (seriesModalOpen) closeSeriesModal();
+                return;
+            }
+
+            if (readerOpen && state.reader.mode !== "webtoon") {
+                if (e.key === "ArrowRight") {
+                    changePage(1);
+                } else if (e.key === "ArrowLeft") {
+                    changePage(-1);
+                }
+            }
+        });
+
+        // 10. TOAST BİLDİRİM SİSTEMİ
+        function showToast(message, type = "success") {
+            const container = document.getElementById("toastContainer");
+            const toast = document.createElement("div");
+            const icon = type === "success" 
+                ? `<i class="fa-solid fa-bookmark text-rose-400"></i>` 
+                : `<i class="fa-solid fa-circle-info text-sky-400"></i>`;
+
+            toast.className = "toast-enter bg-kuro-800 border border-slate-700 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-medium pointer-events-auto";
+            toast.innerHTML = `${icon}<span>${message}</span>`;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = "0";
+                toast.style.transition = "opacity 0.3s ease";
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // 11. BAŞLATMA
+        window.addEventListener("DOMContentLoaded", () => {
+            updateFavBadge();
+            renderGenrePills();
+            renderMangaGrid();
+            renderTopSidebar();
+            loadPublishedCatalog().then(()=>{
+              const id=new URLSearchParams(location.search).get("bolum");
+              for(const manga of MANGA_DATA){const chapter=manga.chapters.find(ch=>ch.id===id);if(chapter){openReader(manga.id,chapter.number);break;}}
+            }).catch(error=>showToast(error.message,"info"));
+        });
+    </script>
+<script src="/live.js"></script></body>
+</html>

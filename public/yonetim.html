@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Manga bölümlerini ekle, balonları Türkçeye çevir ve kendi kitaplığından oku.">
+<title>Manga Atölyesi</title>
+<style>
+:root{color-scheme:dark;--ink:#eeeaf3;--muted:#c3b9d1;--line:#3c344c;--accent:#d6b5ff;--panel:#221c2d}
+*{box-sizing:border-box}body{margin:0;background:#16121e;color:var(--ink);font:16px/1.55 system-ui,sans-serif}header,main{max-width:980px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}header strong{font-size:1.35rem}header span{color:var(--muted)}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.05;margin:0 0 24px}form{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:36px}.fields{display:grid;gap:14px;grid-template-columns:2fr 1fr}label{display:block;color:var(--muted);margin-bottom:12px}input:not([type=checkbox]),select,textarea{display:block;width:100%;max-width:100%;margin-top:5px;background:#191521;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}input:disabled{opacity:.5}button{border:0;border-radius:8px;background:var(--accent);color:#221432;font:600 16px system-ui;padding:10px 15px;cursor:pointer}button:disabled{opacity:.6}a{color:var(--accent)}.card{width:100%;margin-bottom:10px;text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--ink);padding:16px}.card:hover{border-color:var(--accent)}small{display:block;color:var(--muted)}section{max-width:800px;margin:0 auto 18px}img,canvas{width:100%;height:auto;display:block}img[hidden]{display:none}.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);padding:10px;margin-bottom:6px}.edit-panel{display:grid;gap:8px;padding:12px}#status{min-height:1.5em;color:var(--muted)}@media(max-width:530px){.fields{grid-template-columns:1fr}header span{display:none}}
+
+body{background:#10111a}header{max-width:1120px}header strong{letter-spacing:-.04em}main{max-width:1120px}.hero{padding:clamp(24px,6vw,68px);margin:8px 0 28px;border:1px solid #4b2d48;border-radius:24px;background:radial-gradient(ellipse at top right,#652942,#241d39 60%,#1a1728)}.hero h1{margin-bottom:12px}.hero p{margin:0;color:#e0cdde}.card{width:min(100%,250px);margin-right:10px;min-height:90px}.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px}.toolbar input{flex:1;min-width:180px}.tools button{margin-left:auto}dialog{width:min(430px,90vw);background:#211a2c;border:1px solid #574363;color:var(--ink);border-radius:16px;padding:24px}dialog::backdrop{background:#080710bf}[hidden]{display:none!important}
+
+.pager{position:sticky;bottom:0;z-index:2;background:#191722;padding:12px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}.page-dots{display:flex;gap:4px;width:100%;overflow:auto}.page-dots button{min-width:35px;padding:5px;background:#343041;color:white}.page-dots button[aria-current=true]{background:#d6b5ff;color:#221432}.page-dots .unavailable{background:#833548}.reader-picture{max-height:80dvh;object-fit:contain;background:#191919}.reader-picture.long-page{max-height:none}.page-frame{touch-action:pan-y}
+header nav{display:flex;gap:8px;flex-wrap:wrap}.hero{background:linear-gradient(105deg,#24192e,#662441);display:flex;align-items:center;justify-content:space-between;gap:20px}.hero img{width:110px;height:150px;object-fit:cover;object-position:top}.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr));gap:14px}.catalog .card{width:100%;margin:0;padding:0;overflow:hidden}.cover{display:grid;place-items:center;aspect-ratio:3/4;background:linear-gradient(150deg,#39284f,#633049);overflow:hidden;font-size:2rem}.cover img{width:100%;height:100%;object-fit:cover;object-position:top}.card-copy{display:block;padding:12px;overflow-wrap:anywhere}#publish-area{position:sticky;top:0;z-index:4;background:#211a2c;padding:8px} #library-status{color:#ffb9c8}</style>
+<header><strong>Manga Atölyesi</strong><nav><button id="home-button">Siteye dön</button><button id="admin-panel" hidden>Yönetim paneli</button><button id="login-open">Yönetici girişi</button><button id="logout" hidden>Çıkış yap</button></nav></header>
+<main><section class="hero" id="featured"></section><p id="library-status" role="status" hidden></p><div id="publish-area" hidden></div>
+<dialog id="login"><form id="login-form"><h2>Yönetici girişi</h2><label>Kullanıcı adı<input id="username" autocomplete="username" required></label><label>Şifre<input id="password" type="password" autocomplete="current-password" required></label><button>Giriş yap</button> <button type="button" id="login-cancel">İptal</button><p id="login-status" role="status"></p></form></dialog><form id="upload" hidden>
+  <h2>Bölüm ekle</h2>
+  <div class="fields">
+    <label>Manga adı <input id="manga-name" required maxlength="120"></label>
+    <label>Bölüm numarası <input id="chapter-number" required type="number" min="0.1" step="any"></label>
+  </div>
+  <label>Bölüm arşivi (.mhtml) <input id="source" type="file" accept=".mhtml,.mht" disabled></label>
+  <label>Bölüm bağlantısı <input id="chapter-url" type="url" placeholder="https://…" /></label><label><input id="auto" type="checkbox" checked> Otomatik Türkçe çeviriyi dene</label>
+  <button id="start" type="submit">Bölümü hazırla</button>
+  <p id="status" role="status"></p>
+</form>
+<button id="back" hidden>Geri</button>
+<h1 id="view-title">Manga kitaplığı</h1>
+<div class="toolbar" id="search-bar"><input id="search" placeholder="Manga ara" aria-label="Manga ara"></div><div id="reader"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js"></script>
+<script>
+const nameInput=document.querySelector('#manga-name');
+const numberInput=document.querySelector('#chapter-number');
+function allowUpload(){document.querySelector('#source').disabled=!(nameInput.value.trim() && numberInput.value && numberInput.validity.valid);}
+nameInput.addEventListener('input',allowUpload);
+numberInput.addEventListener('input',allowUpload);
+</script>
+<script>
+const encoder=new TextEncoder();
+function base64Bytes(value) {
+  return Uint8Array.from(atob(value.replace(/\s/g, '')), char => char.charCodeAt(0));
+}
+
+function decodePart(body, encoding) {
+  if (encoding === 'base64') return base64Bytes(body);
+  if (encoding !== 'quoted-printable') return encoder.encode(body);
+  const ascii = body.replace(/=\r?\n/g, '').replace(/=([a-f\d]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  return Uint8Array.from(ascii, char => char.charCodeAt(0));
+}
+
+function unpackArchive(text) {
+  const boundary = text.match(/\bboundary\s*=\s*(?:"([^"]+)"|([^\s;]+))/i);
+  if (!boundary) throw new Error('MHTML arşivinin başlığı okunamadı.');
+  const escaped = (boundary[1] || boundary[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp('^--' + escaped + '(?:--)?[ \\t]*\\r?$', 'm')).slice(1, -1);
+  const images = new Map();
+  let html = '';
+  let base = '';
+  for (const part of parts) {
+    const separator = /\r?\n\r?\n/.exec(part);
+    if (!separator) continue;
+    const header = part.slice(0, separator.index).replace(/\r?\n[ \t]+/g, ' ');
+    const body = part.slice(separator.index + separator[0].length).replace(/\r?\n$/, '');
+    const field = name => header.match(new RegExp('^' + name + ':\\s*([^\\r\\n]+)', 'im'))?.[1].trim() || '';
+    const type = field('Content-Type').split(';')[0].toLowerCase();
+    const location = field('Content-Location');
+    const cid = field('Content-ID').replace(/^<|>$/g, '');
+    const encoding = field('Content-Transfer-Encoding').toLowerCase();
+    if (type === 'text/html' && !html) {
+      html = new TextDecoder().decode(decodePart(body, encoding));
+      base = location;
+    } else if (type.startsWith('image/')) {
+      const content = {body, encoding, type};
+      if (location) {
+        images.set(location, content);
+        images.set(location.split(/[?#]/)[0], content);
+      }
+      if (cid) images.set('cid:' + cid, content);
+    }
+  }
+  if (!html) throw new Error('MHTML içinde HTML sayfası bulunamadı.');
+  return {html, base, images};
+}
+
+function getPages(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const all = [...template.content.querySelectorAll('img')];
+  const indexed = all.filter(img => /^\d+$/.test(img.getAttribute('data-page-index') || ''));
+  const labeled = all.filter(img => /^(page|sayfa)\s*\d+/i.test(img.getAttribute('alt') || ''));
+  const chapters = all.filter(img => img.closest('#chapter-reader, #chapter-images, .chapter-images, .reader-pages, .reading-content, #readerarea'));
+  if (indexed.length) return indexed.sort((a, b) => Number(a.dataset.pageIndex) - Number(b.dataset.pageIndex));
+  if (labeled.length) return labeled;
+  if (chapters.length) return chapters;
+  return all;
+}
+
+function basename(path) {
+  const name = path.split(/[?#]/)[0].split('/').at(-1);
+  try { return decodeURIComponent(name); } catch { return name; }
+}
+
+async function imageFor(img, archive, local) {
+  for (const key of ['data-src', 'data-original', 'data-lazy-src', 'src']) {
+    const path = img.getAttribute(key)?.trim();
+    if (!path) continue;
+    if (/^data:image\//i.test(path)) return (await fetch(path)).blob();
+    let absolute = path;
+    try { absolute = new URL(path, archive.base || undefined).href; } catch {}
+    const image = archive.images.get(path) || archive.images.get(absolute) || archive.images.get(absolute.split(/[?#]/)[0]);
+    if (image) return new Blob([decodePart(image.body, image.encoding)], {type: image.type});
+    const name = basename(path);
+    if (local.has(name)) return local.get(name);
+    if (/^https?:\/\//i.test(absolute)) {
+      try {
+        const response = await fetch('/api/source?kind=image&url='+encodeURIComponent(absolute), {signal: AbortSignal.timeout(15000)});
+        if (response.ok) return response.blob();
+      } catch {}
+    }
+  }
+  return null;
+}
+
+const script = [
+`you truly are worthy of being my nemesis warrior of light|Gerçekten ezelî düşmanım olmaya layıksın, Işık Savaşçısı!
+the terrifying immortal king|Dehşet saçan Ölümsüz Kral…
+you live up to your title nightmare of the realm|Bu diyarın kâbusu unvanının hakkını veriyorsun…
+immortal king|Ölümsüz Kral!
+however with the power of light on our side we shall not fall|Ama ışığın gücü yanımızdayken yenilmeyeceğiz!
+the valiant warrior of light|…Yiğit Işık Savaşçısı…
+hm this fight feels a little too theatrical|Hım… Bu dövüş biraz fazla tiyatroya kaçıyor.
+although i guess it is all just an act|Gerçi… zaten hepsi rol icabı.`,
+`and this lazy bum holed up in his room|…Ve odasına kapanmış bu miskin herif…
+man howd it all come to this|Ya… İşler nasıl bu noktaya geldi?
+are all me|…Üçü de benim.
+hello|Merhaba.
+i am from the transfer division of the awakeners management bureau|Uyananlar Yönetim Dairesinin Transfer Biriminden geliyorum.
+are you mr seonghyeon han|Han Seonghyeon siz misiniz?
+yes i am|…Evet, benim.
+identity confirmed thank you|Kimliğiniz doğrulandı. Teşekkürler.
+in the event that you become an awakener please notify the bureau|Uyanış yaşarsanız lütfen daireye bildirin.
+have a good day|İyi günler.
+and that concludes my first human interaction in six months|Altı ay sonra ilk kez biriyle konuşmuş oldum.
+which means|Yani…`,
+`i wont be opening my front door for another six months|…Bir altı ay daha kapımı açmayacağım.
+this is expired|…Bunun tarihi geçmiş.
+i havent left my house in two years im a social recluse|İki yıldır evden çıkmadım. Kendimi herkesten soyutladım.
+some might call me pathetic|Bazıları bana zavallı diyebilir…
+hup|Hop!
+or say im weak willed|…İradesiz olduğumu da söyleyebilirler…
+but im a victim darn it|…Ama olanlar benim suçum değil ki.
+breaking news|Son dakika!
+the fire department is actively working to extinguish a fire at a commercial building|İtfaiye, bir iş yerinde çıkan yangını söndürmeye çalışıyor!
+the arsonist appears to be an awakener who committed the crime before being transferred to another dimension|Kundakçının, başka bir boyuta gönderilmeden önce suçu işleyen bir Uyanan olduğu düşünülüyor!
+awakeners|Uyananlar.
+one day humans suddenly began to acquire supernatural powers|Bir gün insanlar aniden doğaüstü güçler kazanmaya başladı…
+which are known as abilities|…Bu güçlere yetenek deniyor.
+upon awakening they are forcibly transported to another world within 24 hours|Uyandıktan sonraki 24 saat içinde zorla başka bir dünyaya gönderiliyorlar…
+and can only return to earth by fulfilling a specific condition|…Dünya’ya ancak belirli bir koşulu yerine getirerek dönebiliyorlar.`,
+`however only a small number of people managed to make it back|Ancak çok azı geri dönmeyi başardı.
+thus in their despair and frustration|Bu yüzden çaresizlik ve öfkeye kapılan…
+many awakeners began committing reckless crimes before being sent away|…Birçok Uyanan, gönderilmeden önce gözü dönmüş hâlde suç işlemeye başladı.
+two years ago|İki yıl önce…
+i lost my family and my leg to one of those crimes|…O suçlardan biri yüzünden ailemi ve bacağımı kaybettim.
+and perhaps the will to get back on my feet too|Belki de yeniden ayağa kalkma isteğimi de.
+hrrg|Hırrg…!
+this is pointless why do i even bother|Bunun bir faydası yok… Niye uğraşıyorum ki?`,
+`im pathetic|Ne kadar zavallıyım…
+why do i crumble in fear the moment i try to step outside|Dışarı adım atmaya kalktığım anda neden korkudan dağılıyorum?
+would things have been different if i were braver|Daha cesur olsaydım her şey farklı olur muydu?
+if only i could leave this room and go anywhere at all|Keşke bu odadan çıkıp bir yere gidebilsem… Neresi olursa…
+dimensional inflection detected connecting to the akasha system|Boyutsal sapma algılandı. Akasha Sistemine bağlanılıyor.
+awakening innate skill|Doğuştan gelen beceri uyandırılıyor.
+what|Ne?!
+th this is how it happens|B-böyle mi oluyor?!
+innate skill avatar awakened|Doğuştan gelen Avatar becerisi uyandı.
+innate skill awakened|Doğuştan Gelen Beceri Uyandı
+time remaining until interdimensional transfer|Boyutlar arası aktarıma kalan süre…
+timer|Sayaç
+24 hours 24 hours remaining|24 saat. Kalan süre 24 saat.
+no way me|Olamaz! Ben mi?!`,
+`this has to be a joke|Bu şaka olmalı!
+should you fail to enter the portal within the time limit|Süre dolmadan portala girmezseniz…
+ah|Ah…
+you will be forcibly escorted|…Zorla götürüleceksiniz.
+aaahhh|Aaaah!
+they say it takes at least a year to return to earth|Dünya’ya dönmek en az bir yıl sürüyormuş.
+but since time flows ten times slower there|Ama orada zaman on kat daha yavaş akıyor…
+that means ill have to survive for a decade before i can make it back|…Yani dönebilmek için orada on yıl hayatta kalmam gerekiyor!
+can i really do it|Bunu… gerçekten başarabilir miyim?
+3 minutes|3 dakika.
+3 minutes remaining until transfer|Aktarıma 3 dakika kaldı.
+haa|Hah…
+haa|Hah…`,
+`no|Hayır…
+no i cant even step outside my house|Hayır! Evimin dışına bir adım bile atamıyorum!
+i have no special talent or skills|Özel bir yeteneğim ya da becerim yok…
+so how the hell am i supposed to survive in another dimension|…Başka bir boyutta nasıl hayatta kalacağım ki?!
+wait|…Dur!
+skill|Beceri mi?
+i have my ability|Benim bir yeteneğim var!
+alright lets see what it does|Peki, bakalım ne işe yarıyor!
+activate skill avatar|Avatar becerisini etkinleştir!`,
+`wh whoa|N-Ne?!
+its me|Bu benim?!
+ugh|Ah!
+i can see two of me|Kendimi iki tane görüyorum…
+wait is this|Bir dakika, acaba…
+yeah it is|…Evet, öyle!
+my vision is shared with my avatar|Avatarımın gözünden de görebiliyorum!
+mmph moving both bodies separately is making me feel dizzy|Ih… İki bedeni ayrı ayrı hareket ettirmek başımı döndürüyor.
+i dont think i can control them at the same time|Sanırım ikisini aynı anda kontrol edemem…`,
+`1 minute 1 minute remaining until transfer|1 dakika. Aktarıma 1 dakika kaldı.
+you will be forcibly escorted if you do not step into the portal|Portala adım atmazsanız zorla götürüleceksiniz.
+ugh|Of…
+this means the avatar is completely worthless|Demek avatar hiçbir işe yaramıyor.
+a useless power for a useless person like me huh|Benim gibi işe yaramaz birine de böyle bir güç yakışırdı, değil mi?
+man if only|Ah, keşke…
+someone else would go instead|…Başka biri gitse…
+of me|…Benim yerime…
+awakener recognized commencing transfer|Uyanan tespit edildi. Aktarım başlatılıyor.
+it|İşe…`,
+`transferring|Aktarılıyor.
+it worked|…İşe yaradı!
+the portal recognized my avatar as me|Portal avatarımı ben sandı!
+transfer to auterica dimension complete|Auterica boyutuna aktarım tamamlandı.
+huh|Ha…?
+why am i here i sent my avatar|Ben niye buradayım?! Avatarımı gönderdim!`,
+`to return to earth purchase the return entry in the karma shop|Dünya’ya dönmek için Karma Mağazasından “Dönüş” satın alın.
+collect karma during your adventures|Maceralarınız sırasında Karma toplayın!
+current karma 0|Mevcut Karma · 0
+ugh|Ah!
+no its not me im just seeing through my avatars eyes|Yok, oradaki ben değilim… Sadece avatarımın gözlerinden görüyorum!
+gah this is making my head spin|Of, başım dönüyor!
+dismiss avatar|Avatarı geri çağır!`,
+`well at least i dont have to go to another dimension now|Eh, en azından artık başka bir boyuta gitmek zorunda değilim…
+summon avatar|Avatarı çağır!
+ugh|Of…
+seriously is this some kind of joke|Cidden, bu bir şaka mı?
+what am i supposed to do with this useless power|Bu işe yaramaz güçle ne yapacağım ben?
+congratulations you completed a feat|Tebrikler! Bir başarım tamamladınız!
+return to earth on your own without the aid of the karma shop|Karma Mağazasının yardımı olmadan kendi başınıza Dünya’ya dönün!
+receiving a special perk|Özel bir ayrıcalık kazanılıyor!
+feat complete|Başarım tamamlandı!
+interdimensional portal|Boyutlar Arası Portal
+once a day you may teleport to a location you accessed through the interdimensional portal|Günde bir kez, bu portalla daha önce ulaştığınız bir konuma ışınlanabilirsiniz.
+huh|…Ha?
+karma increasing drastically|Karma hızla artıyor.
+and so|Ve böylece…
+whaaaat|Neeee?!
+i became the awakener who returned to earth in record time|…Dünya’ya en kısa sürede dönen Uyanan oldum.`
+];
+
+const normalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+function similarity(a, b) {
+  if (a === b) return 1;
+  if (Math.abs(a.length - b.length) > Math.max(a.length, b.length) * .30) return 0;
+  let previous = Array.from({length:b.length+1}, (_, i) => i);
+  for (let i=1; i<=a.length; i++) {
+    const row = [i];
+    for (let j=1; j<=b.length; j++) row[j] = Math.min(row[j-1]+1, previous[j]+1, previous[j-1]+(a[i-1]!==b[j-1]));
+    previous = row;
+  }
+  return 1 - previous[b.length] / Math.max(a.length,b.length,1);
+}
+
+async function readWords(worker, canvas) {
+  const slice = document.createElement('canvas');
+  slice.width = canvas.width;
+  const height = 1450;
+  const words = [];
+  for (let top=0; top<canvas.height; top+=height) {
+    const from = Math.max(0, top-220);
+    slice.height = Math.min(canvas.height-from, height+top-from+220);
+    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
+    const {data} = await worker.recognize(slice, {}, {blocks:true,text:false});
+    for (const block of data.blocks || []) for (const paragraph of block.paragraphs) for (const line of paragraph.lines) {
+      const middle = from+(line.bbox.y0+line.bbox.y1)/2;
+      if (middle<top || middle>=top+height) continue;
+      const row = line.words.filter(word => normalize(word.text));
+      if (row.length) words.push({y:middle, words:row.map(word=>({...word.bbox,y0:word.bbox.y0+from,y1:word.bbox.y1+from,text:normalize(word.text)}))});
+    }
+  }
+  return words.sort((a,b)=>a.y-b.y).flatMap(row=>row.words);
+}
+
+function matchWords(words, needle, start, used) {
+  const target = normalize(needle);
+  const cutoff = target.length < 9 ? 1 : .72;
+  let best = null;
+  for (let i=start;i<words.length;i++) {
+    let candidate = '';
+    for (let j=i;j<words.length;j++) {
+      if (used.has(j)) break;
+      if (words[j].y1-words[i].y0>510) break;
+      candidate += words[j].text;
+      if (candidate.length>target.length*1.27) break;
+      const score = similarity(candidate,target);
+      if (score>=cutoff && (!best || score>best.score)) {
+        best={start:i,end:j+1,score};
+        if (score===1) return best;
+      }
+    }
+  }
+  return best;
+}
+
+function letter(canvas, entries, words) {
+  const ctx = canvas.getContext('2d');
+  let cursor = 0;
+  const used = new Set();
+  const placements = [];
+  const missing = [];
+  for (const entry of entries) {
+    const [en,tr] = entry.split('|');
+    let match = matchWords(words,en,cursor,used);
+    if (!match && cursor) match = matchWords(words,en,0,used);
+    if (!match) {missing.push(tr); continue;}
+    const group = words.slice(match.start,match.end);
+    cursor = Math.max(cursor,match.end);
+    for(let k=match.start;k<match.end;k++) used.add(k);
+    const box = {
+      x:Math.max(0,Math.min(...group.map(w=>w.x0))-3),
+      y:Math.max(0,Math.min(...group.map(w=>w.y0))-3),
+      right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
+      bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
+    };
+    placements.push({box,tr});
+  }
+  paintText(canvas,placements);
+  return missing;
+}
+
+function paintText(canvas,placements) {
+  const ctx=canvas.getContext("2d");
+  for (const {box,tr} of placements) {
+    const width=box.right-box.x, height=box.bottom-box.y;
+    const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
+    const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
+    const paint=ctx.createImageData(width,height);
+    let light=0;
+    for(let y=0;y<height;y++) {
+      const index=y*4;
+      for(let x=0;x<width;x++) {
+        const pos=(y*width+x)*4;
+        for(let c=0;c<3;c++) paint.data[pos+c]=(left[index+c]*(width-x)+right[index+c]*x)/width;
+        paint.data[pos+3]=255;
+        light+=paint.data[pos]*.2126+paint.data[pos+1]*.7152+paint.data[pos+2]*.0722;
+      }
+    }
+    ctx.putImageData(paint,box.x,box.y);
+    let lines,size;
+    for (size=Math.min(34,Math.floor(height*.8));size>=8;size--) {
+      ctx.font='700 '+size+'px Arial, sans-serif';
+      lines=[];
+      let line='';
+      for(const word of tr.split(' ')) {
+        const next=line ? line+' '+word : word;
+        if(line && ctx.measureText(next).width>width) {lines.push(line);line=word;}
+        else line=next;
+      }
+      if(line) lines.push(line);
+      if(lines.length*size*1.13<=height && lines.every(line=>ctx.measureText(line).width<=width)) break;
+    }
+    ctx.fillStyle=light/(width*height)>145?'#151515':'#fff';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],box.x+width/2,box.y+height/2+(i-(lines.length-1)/2)*size*1.13,width);
+  }
+}
+const $ = id => document.getElementById(id);
+
+async function api(path,method='GET',body) {
+  const response=await fetch("/api/manga?route="+encodeURIComponent(path.slice(5)),{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const value=await response.json();
+  if(!response.ok) throw Error(value.error);
+  return value;
+}
+function dataURL(blob) {
+  return new Promise((resolve,reject)=>{
+    const file=new FileReader();
+    file.onload=()=>resolve(file.result);
+    file.onerror=()=>reject(file.error);
+    file.readAsDataURL(blob);
+  });
+}
+async function database(_mode,action) {
+  return action({
+    getAll:()=>api('/api/chapters'),
+    async put(chapter) {
+      const pages=[];
+for(const page of chapter.pages){
+ if(typeof page.blob==='string' && page.pathname){return page;}
+ let img=page.blob;
+ if(img.size>2900000){
+  const bitmap=await createImageBitmap(img);
+  const canvas=document.createElement('canvas');
+  try{
+   for(const scale of [1,.8,.6,.4]){
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+    img=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel sıkıştırılamadı.')),'image/webp',.85));
+    if(img.size<=2900000)break;
+   }
+  }finally{bitmap.close();canvas.width=canvas.height=0;}
+ }
+ if(img.size>2900000)throw Error('Sayfa '+page.number+' çok büyük.');
+ $('status').textContent='Sayfa '+page.number+' yükleniyor…';
+ const {pathname}=await api('/api/image','POST',{id:chapter.id,type:img.type,data:(await dataURL(img)).split(',')[1]});
+ return {number:page.number,missing:page.missing,pathname};
+}
+for(let i=0;i<chapter.pages.length;i+=3)pages.push(...await Promise.all(chapter.pages.slice(i,i+3).map(uploadPage)));
+      return api('/api/chapters','POST',{...chapter,pages});
+    }
+  });
+}
+$('search').oninput=()=>home();
+let admin=false;
+function setAdmin(value){
+ admin=value;
+ $('admin-panel').hidden=!value; if(!value)$('upload').hidden=true;
+ $('login-open').hidden=value;
+ $('logout').hidden=!value;
+ document.querySelectorAll('[data-admin]').forEach(el=>{el.hidden=!value;});
+}
+$('home-button').onclick=()=>location.assign('/');
+$('admin-panel').onclick=()=>{
+ clear();
+ for(const id of ['featured','search-bar','view-title','back'])$(id).hidden=true;
+ $('upload').hidden=false;
+ $('manga-name').focus();
+};
+$('login-open').onclick=()=>$('login').showModal();
+$('login-cancel').onclick=()=>$('login').close();
+$('login-form').onsubmit=async event=>{
+ event.preventDefault();
+ try{
+  await api('/api/login','POST',{username:$('username').value,password:$('password').value});
+  event.currentTarget?.reset();
+  $('login-form').reset();
+  $('login').close();
+  setAdmin(true); $('admin-panel').click();
+ }catch(error){$('login-status').textContent=error.message;}
+};
+$('logout').onclick=async()=>{
+ try{await api('/api/logout','POST',{});setAdmin(false);home();}
+ catch(error){$('status').textContent=error.message;}
+};
+api('/api/session').then(value=>setAdmin(value.admin)).catch(()=>setAdmin(false));
+let chapters = [], current = null;
+let urls = [];
+const seriesKey = name => name.trim().normalize().toLocaleLowerCase('tr');
+function item(tag,text,parent) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  parent.append(element);
+  return element;
+}
+function clear() {
+  urls.forEach(url => URL.revokeObjectURL(url));
+  urls = [];
+  $('reader').replaceChildren(); $('reader').classList.remove('catalog'); $('publish-area').replaceChildren(); $('publish-area').hidden=true;
+}
+function cover(parent,chapter){
+ if(chapter.cover){const img=item('img','',parent);img.src=chapter.cover;img.alt='';img.loading='lazy';}
+ else parent.textContent=chapter.name.slice(0,2).toLocaleUpperCase('tr');
+}
+async function reloadCatalog(expected){
+ const status=$('library-status');
+ try {
+  chapters=await api('/api/chapters');
+  if(expected && !chapters.some(chapter=>chapter.id===expected))throw Error('Yeni bölüm katalogda henüz görünmüyor. Ana sayfayı yenile.');
+  status.hidden=true;home();
+ }catch(error){
+  status.hidden=false;status.textContent='Katalog · '+error.message;
+  if(expected)throw error;
+ }
+}
+function home(){
+ clear();$('upload').hidden=true;$('back').hidden=true;$('view-title').hidden=false;
+ $('view-title').textContent='Güncel seriler';$('search-bar').hidden=false;
+ const hero=$('featured');hero.hidden=false;hero.replaceChildren();
+ const featured=chapters[0], copy=item('div','',hero);
+ item('h1',featured?.name||'Manga kitaplığı',copy);
+ item('p',featured?'Son yayımlanan seri':'Yayımlanan bölümler burada görünecek.',copy);
+ if(featured){
+  item('button','Bölümlere göz at',copy).onclick=()=>showSeries(seriesKey(featured.name));
+  if(featured.cover)cover(hero,featured);
+ }
+ const query=seriesKey($('search').value),reader=$('reader');
+ reader.classList.add('catalog');
+ const groups=Map.groupBy(chapters.filter(c=>seriesKey(c.name).includes(query)),c=>seriesKey(c.name));
+ if(!groups.size)item('p',query?'Aramana uygun manga bulunamadı.':'Henüz yayımlanmış bölüm yok.',reader);
+ for(const [key,group] of groups){
+  const card=item('button','',reader);card.className='card';
+  const visual=item('span','',card);visual.className='cover';cover(visual,group[0]);
+  const label=item('span',group[0].name,card);label.className='card-copy';
+  item('small',group.length+' bölüm',label);
+  card.onclick=()=>showSeries(key);
+ }
+}
+function showSeries(key) {
+  $('featured').hidden=true;$('search-bar').hidden=true;$('view-title').hidden=false;
+  clear();
+  $('search-bar').hidden=true;
+  const group = chapters.filter(c => seriesKey(c.name)===key).sort((a,b)=>Number(a.number)-Number(b.number));
+  $('back').hidden = false;
+  $('back').onclick = home;
+  $('view-title').textContent = group[0].name;
+  for (const chapter of group) {
+    const entry = item('button','Bölüm '+chapter.number,$('reader'));
+    entry.className='card';
+    entry.onclick=async()=>{try{const record=await api("/api/chapters/"+chapter.id); showChapter(record);}catch(error){item("p",error.message,$("reader"));}};
+  }
+}
+function showChapter(chapter) {
+  $('featured').hidden=true;$('search-bar').hidden=true;$('view-title').hidden=false;
+  clear();
+  current = chapter;
+  $('back').hidden = false;
+  $('back').onclick = () => showSeries(seriesKey(chapter.name));
+  $('view-title').textContent = chapter.name+' · Bölüm '+chapter.number;
+  const frames=new Map();
+  for (const [index,page] of chapter.pages.entries()) {
+    const section=item('section','',$('reader'));
+    section.className='page-frame';
+    frames.set(page.number,section);
+    const bar=item('div','',section);
+    const barLabel=item('span','Sayfa '+page.number+(page.missing.length?' · '+page.missing.length+' metin kaldı':''),bar);
+    bar.className='tools';
+    const edit=item('button','Balonu düzenle',bar);edit.dataset.admin="";edit.hidden=!admin;
+    const image=item('img','',section);
+    image.alt='Sayfa '+page.number;
+    image.loading='lazy';
+    image.className='reader-picture';
+    image.onload=()=>image.classList.toggle('long-page',image.naturalHeight>image.naturalWidth*3);
+    const url=typeof page.blob==="string"?page.blob:URL.createObjectURL(page.blob);
+    if(url.startsWith("blob:"))urls.push(url);
+    image.src=url;
+    const save=item('a','Sayfayı indir',bar);
+    const extension={'image/webp':'webp','image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/avif':'avif'}[page.blob.type] || (page.pathname?.split('.').at(-1)||'img');
+    save.href=url;save.download='sayfa-'+page.number+'.'+extension;
+    if (page.missing.length) item('small',page.missing.join(' / '),section).className='unmatched';
+    edit.onclick=()=>editBalloon(chapter,index,image,section,edit,barLabel);
+  }
+  const numbers=[...new Set([...frames.keys(),...chapter.unavailable])].sort((a,b)=>a-b);
+  const missing=item('p','',$('reader'));
+  const pager=item('nav','',$('reader'));pager.className='pager';pager.setAttribute('aria-label','Sayfa gezintisi');
+  const prev=item('button','← Önceki',pager);
+  const count=item('span','',pager);count.setAttribute('aria-live','polite');
+  const next=item('button','Sonraki →',pager);
+  const dots=item('div','',pager);dots.className='page-dots';
+  const dotsByNumber=new Map();
+  let selected=0, touch;
+  function go(index){
+    if(index<0||index>=numbers.length)return;
+    selected=index;
+    const number=numbers[index];
+    for(const [key,frame] of frames)frame.hidden=key!==number;
+    for(const [key,button] of dotsByNumber)button.setAttribute('aria-current',String(key===number));
+    count.textContent=(index+1)+' / '+numbers.length;
+    missing.hidden=frames.has(number);
+    missing.textContent='Sayfa '+number+' kaynakta yüklenemedi.';
+    prev.disabled=index===0;next.disabled=index===numbers.length-1;
+  }
+  for(const [index,number] of numbers.entries()){
+    const dot=item('button',String(number),dots);dotsByNumber.set(number,dot);
+    if(!frames.has(number)){dot.className='unavailable';dot.setAttribute('aria-label','Sayfa '+number+' eksik');}
+    dot.onclick=()=>go(index);
+  }
+  prev.onclick=()=>go(selected-1);next.onclick=()=>go(selected+1);
+  const area=$('reader');
+  area.ontouchstart=event=>{touch=event.changedTouches[0];};
+  area.ontouchend=event=>{
+    if(!pager.isConnected||!touch||area.querySelector('.edit-panel')||event.target.closest('button, a, .pager'))return;
+    const end=event.changedTouches[0], dx=end.clientX-touch.clientX,dy=end.clientY-touch.clientY;
+    if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.4)go(selected+(dx<0?1:-1));
+  };
+  document.onkeydown=event=>{
+    if(!pager.isConnected||area.querySelector('.edit-panel')||event.target.closest('input,textarea,select,dialog'))return;
+    if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
+      event.preventDefault();go(selected+(event.key==='ArrowRight'?1:-1));
+    }
+  };
+  go(0);
+}
+
+async function editBalloon(chapter,index,image,section,edit) {
+  if (edit.disabled) return;
+  edit.disabled=true;
+  const page=chapter.pages[index];
+  try {
+    const bitmap=await createImageBitmap(typeof page.blob==="string"?await (await fetch(page.blob)).blob():page.blob);
+    if(current!==chapter || !image.isConnected){bitmap.close();return;}
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(bitmap,0,0);bitmap.close();
+    const panel=item('div','',section);
+    panel.className='edit-panel';
+    const select=item('select','',panel);
+    item('option','Elle yaz',select).value='';
+    for(const missing of page.missing) item('option',missing,select).value=missing;
+    const field=item('textarea','',panel);
+    field.placeholder='Türkçe metin';
+    select.onchange=()=>{field.value=select.value;};
+    const apply=item('button','Balona yaz ve kaydet',panel);
+    const cancel=item('button','İptal',panel);
+    item('p','Görselde İngilizce yazının etrafına bir dikdörtgen çiz.',panel);
+    image.hidden=true;
+    section.append(canvas);
+    canvas.style.touchAction='none';
+    const point=e=>{
+      const bounds=canvas.getBoundingClientRect();
+      return {x:Math.round(Math.max(0,Math.min(canvas.width,(e.clientX-bounds.x)*canvas.width/bounds.width))),
+        y:Math.round(Math.max(0,Math.min(canvas.height,(e.clientY-bounds.y)*canvas.height/bounds.height)))};
+    };
+    let start,box;
+    canvas.onpointerdown=e=>{start=point(e);canvas.setPointerCapture(e.pointerId);};
+    canvas.onpointerup=e=>{
+      if(!start)return;
+      const end=point(e);
+      box={x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),right:Math.max(start.x,end.x),bottom:Math.max(start.y,end.y)};
+      start=null;
+      panel.lastElementChild.textContent='Alan seçildi. Türkçe metni girip kaydet.';
+    };
+    cancel.onclick=()=>{panel.remove();canvas.remove();image.hidden=false;edit.disabled=false;};
+    apply.onclick=async()=>{
+      if(!box || box.right-box.x<8 || box.bottom-box.y<8 || !field.value.trim()) {
+        panel.lastElementChild.textContent='Bir alan seç ve Türkçe metni gir.';
+        return;
+      }
+      apply.disabled=true;
+      paintText(canvas,[{box,tr:field.value.trim()}]);
+      try {
+        const blob=await encode(canvas);
+        const pages=chapter.pages.map((old,i)=>i!==index?old:{...old,blob,missing:old.missing.filter(text=>text!==select.value)});
+        const updated={...chapter,pages,replace:true};
+        if(chapter.pages.some(page=>typeof page.blob!=='string')){
+          chapter.pages=pages;
+          image.src=URL.createObjectURL(blob);
+          urls.push(image.src);
+          cancel.click();
+          barLabel.textContent='Sayfa '+page.number+(pages[index].missing.length?' · '+pages[index].missing.length+' metin kaldı':'');
+          section.querySelector('.unmatched')?.remove();
+          if(pages[index].missing.length)item('small',pages[index].missing.join(' / '),section).className='unmatched';
+          return;
+        }
+        await database('readwrite',store=>store.put(updated));
+        chapters=chapters.map(old=>old.id===updated.id?updated:old);
+        showChapter(await api("/api/chapters/"+updated.id));
+      } catch(error) {
+        panel.lastElementChild.textContent='Kaydedilemedi · '+error.message;
+        apply.disabled=false;
+      }
+    };
+  } catch(error) {edit.disabled=false; $('status').textContent=error.message;}
+}
+
+function encode(canvas) {
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),'image/webp',.94));
+}
+async function createChapter(event) {
+  event.preventDefault();
+  if(!admin)return;
+  const name=$('manga-name').value.trim(), number=String(Number($('chapter-number').value));
+  const file=$('source').files[0], address=$('chapter-url').value.trim();
+  if((!file && !address) || !name || !Number.isFinite(Number(number)) || Number(number)<=0) return;
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([seriesKey(name),number]))); const id=Array.from(new Uint8Array(digest).slice(0,16),byte=>byte.toString(16).padStart(2,"0")).join("");
+  if(chapters.some(chapter=>chapter.id===id)){$('status').textContent='Bu manga ve bölüm zaten var.';return;}
+  const submit=$('start'), status=$('status');
+  submit.disabled=true;
+  let worker,translator;
+  const pages=[], unavailable=[];
+  try {
+    let archive;
+    if(address) {
+      const url=new URL(address);
+      if(url.protocol!=='https:') throw Error('HTTPS bölüm bağlantısı gir.');
+      status.textContent='Bölüm bağlantısı açılıyor…';
+      const response=await fetch('/api/source?kind=html&url='+encodeURIComponent(url.href),{signal:AbortSignal.timeout(15000)});
+      if(!response.ok) throw Error((await response.json().catch(()=>null))?.error || 'Kaynak isteği başarısız · '+response.status);
+      archive={html:await response.text(),base:response.headers.get('X-Source-URL')||url.href,images:new Map()};
+    } else archive=unpackArchive(await file.text());
+    const candidates=getPages(archive.html);
+    const known=candidates.some(img=>(img.getAttribute('src')||'').includes('/my-avatars-path-to-greatness/1/78a4b1.webp'));
+    const ordered=candidates.filter(img=>!(known && (img.getAttribute('src')||'').includes('/e02119.webp')));
+    if(!ordered.length) throw Error('Arşivde manga sayfası bulunamadı.');
+    if($('auto').checked) {
+      if(!known && typeof window.Translator?.create==='function') {
+        const options={sourceLanguage:'en',targetLanguage:'tr'};
+        try {
+          const availability=await Translator.availability(options);
+          if(availability!=='unavailable') {
+            translator=await Translator.create({...options,monitor(monitor){
+              monitor.addEventListener('downloadprogress',event=>{
+                status.textContent='Çeviri modeli indiriliyor · %'+Math.round(event.loaded*100);
+              });
+            }});
+          }
+        } catch {}
+      }
+      try {
+        status.textContent='Metin tanıma hazırlanıyor…';
+        worker=await window.Tesseract.createWorker('eng');
+        await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});
+      } catch {if(worker) await worker.terminate().catch(()=>{});worker=null;}
+    }
+    for(const [index,img] of ordered.entries()) {
+      const pageNumber=index+1;
+      status.textContent=pageNumber+' / '+ordered.length+' sayfa işleniyor…';
+      const original=await imageFor(img,archive,new Map()).catch(()=>null);
+      if(!original){unavailable.push(pageNumber);continue;}
+      const entries=known?(script[index]?.split('\n')||[]):[];
+      const page={number:pageNumber,blob:original,missing:entries.map(entry=>entry.split('|')[1])};
+      if(worker && (entries.length || translator)) {
+        let canvas;
+        try {
+          const bitmap=await createImageBitmap(original);
+          canvas=document.createElement('canvas');
+          canvas.width=bitmap.width;canvas.height=bitmap.height;
+          canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
+          if(entries.length) {
+            const words=await readWords(worker,canvas);
+            const missing=letter(canvas,entries,words);
+            if(missing.length<entries.length) page.blob=await encode(canvas);
+            page.missing=missing;
+          } else {
+            const groups=await readGroups(worker,canvas);
+            const placements=[];
+            for(const {text,box} of groups) {
+              try {placements.push({box,tr:await translator.translate(text)});} catch {page.missing.push(text);}
+            }
+            if(placements.length){paintText(canvas,placements);page.blob=await encode(canvas);}
+          }
+        } catch {status.textContent='Sayfa '+pageNumber+' için özgün görsel saklandı.';}
+        finally {if(canvas)canvas.width=canvas.height=0;}
+      }
+      pages.push(page);
+    }
+    if(!pages.length) throw Error('Arşivde açılabilir görsel bulunamadı. Görselleri içeren MHTML yükle.');
+    const chapter={id,name,number,pages,unavailable};
+    showChapter(chapter);
+    $('publish-area').hidden=false;const publish=item('button','Bölümü yayımla',$('publish-area'));item('span','  Taslak · yalnızca bu ekranda görünür',$('publish-area'));
+    publish.dataset.publish='yes';
+    status.textContent=pages.length+' / '+ordered.length+' sayfa hazır. Önizlemeyi kontrol et.';
+    publish.onclick=async()=>{
+      publish.disabled=true;
+      try{
+        await database('readwrite',store=>store.put(chapter));
+        await reloadCatalog(id);
+    const translationStatus=$('auto').checked && (!worker || (!known && !translator))?' · Otomatik çeviri için uygun tarayıcı desteği bulunamadı. Balonları okuyucudan düzenleyebilirsin.':'';
+        $('library-status').hidden=false;$('library-status').textContent=pages.length+' / '+ordered.length+' sayfa yayımlandı.'+translationStatus;
+      }catch(error){status.textContent=error.message;publish.disabled=false;}
+    };
+  } catch(error) {status.textContent=error.message || 'Bölüm oluşturulamadı.';}
+  finally {
+    if(worker)await worker.terminate().catch(()=>{});
+    translator?.destroy();
+    submit.disabled=false;
+  }
+}
+async function readGroups(worker,canvas) {
+  const slice=document.createElement('canvas');
+  slice.width=canvas.width;
+  const groups=[];
+  for(let top=0;top<canvas.height;top+=1450){
+    const from=Math.max(0,top-100);
+    slice.height=Math.min(canvas.height-from,top-from+1550);
+    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
+    const {data}=await worker.recognize(slice,{}, {blocks:true,text:false});
+    for(const block of data.blocks || []) for(const paragraph of block.paragraphs){
+      const {x0,x1,y0,y1}=paragraph.bbox;
+      const mid=from+(y0+y1)/2;
+      const text=paragraph.text.trim();
+      if(mid<top || mid>=top+1450 || !/[a-z]{2}/i.test(text) || paragraph.confidence<55) continue;
+      groups.push({text,box:{x:Math.max(0,x0-3),right:Math.min(canvas.width,x1+3),y:Math.max(0,from+y0-3),bottom:Math.min(canvas.height,from+y1+3)}});
+    }
+  }
+  return groups;
+}
+$('upload').onsubmit=createChapter;
+reloadCatalog();
+
+</script></html>

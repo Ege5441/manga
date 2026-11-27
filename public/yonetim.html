@@ -327,15 +327,51 @@ function letter(canvas, entries, words) {
       right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
       bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
     };
-    placements.push({box,tr});
+    const fit=balloonBox(canvas,box);
+    if(fit)placements.push({box,tr,fit});else missing.push(tr);
   }
-  paintText(canvas,placements);
-  return missing;
+  return missing.concat(paintText(canvas,placements));
 }
 
+function balloonBox(canvas,box){
+ const ctx=canvas.getContext('2d');
+ const w=box.right-box.x,h=box.bottom-box.y;
+ const pad=Math.max(32,Math.min(180,Math.ceil(Math.max(w,h)*.65)));
+ const x=Math.max(0,box.x-pad),y=Math.max(0,box.y-pad);
+ const width=Math.min(canvas.width,box.right+pad)-x,height=Math.min(canvas.height,box.bottom+pad)-y;
+ const {data}=ctx.getImageData(x,y,width,height);
+ const seen=new Uint8Array(width*height);
+ const queue=new Int32Array(seen.length);
+ let head=0,tail=0,open=false;
+ const min=new Int32Array(height).fill(width),max=new Int32Array(height).fill(-1);
+ function visit(col,row){
+  const i=row*width+col,k=i*4;
+  if(seen[i]||Math.min(data[k],data[k+1],data[k+2])<225)return;
+  seen[i]=1;queue[tail++]=i;
+ }
+ visit(box.x-x,box.y-y);
+ if(!tail)return null;
+ while(head<tail){
+  const i=queue[head++],row=Math.floor(i/width),col=i%width;
+  if(col===0||row===0||col===width-1||row===height-1){open=true;break;}
+  min[row]=Math.min(min[row],col);max[row]=Math.max(max[row],col);
+  visit(col-1,row);visit(col+1,row);visit(col,row-1);visit(col,row+1);
+ }
+ if(open)return null;
+ for(let row=box.y-y;row<box.bottom-y;row++){
+  if(min[row]>box.x-x-2||max[row]<box.right-x+1)return null;
+ }
+ let top=box.y-y,bottom=box.bottom-y;
+ while(top>1&&min[top-1]<=box.x-x-5&&max[top-1]>=box.right-x+4)top--;
+ while(bottom<height-1&&min[bottom]<=box.x-x-5&&max[bottom]>=box.right-x+4)bottom++;
+ let left=0,right=width-1;
+ for(let row=top;row<bottom;row++){left=Math.max(left,min[row]);right=Math.min(right,max[row]);}
+ return {x:x+left+4,right:x+right-3,y:y+top+3,bottom:y+bottom-3};
+}
 function paintText(canvas,placements) {
   const ctx=canvas.getContext("2d");
-  for (const {box,tr} of placements) {
+  const missed=[];
+  for (const {box,tr,fit} of placements) {
     const width=box.right-box.x, height=box.bottom-box.y;
     const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
     const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
@@ -350,25 +386,29 @@ function paintText(canvas,placements) {
         light+=paint.data[pos]*.2126+paint.data[pos+1]*.7152+paint.data[pos+2]*.0722;
       }
     }
-    ctx.putImageData(paint,box.x,box.y);
+    const area=fit||box;
+    const textWidth=area.right-area.x,textHeight=area.bottom-area.y;
     let lines,size;
-    for (size=Math.min(34,Math.floor(height*.8));size>=8;size--) {
+    for (size=Math.min(34,Math.floor(textHeight*.8));size>=8;size--) {
       ctx.font='700 '+size+'px Arial, sans-serif';
       lines=[];
       let line='';
       for(const word of tr.split(' ')) {
         const next=line ? line+' '+word : word;
-        if(line && ctx.measureText(next).width>width) {lines.push(line);line=word;}
+        if(line && ctx.measureText(next).width>textWidth) {lines.push(line);line=word;}
         else line=next;
       }
       if(line) lines.push(line);
-      if(lines.length*size*1.13<=height && lines.every(line=>ctx.measureText(line).width<=width)) break;
+      if(lines.length*size*1.13<=textHeight && lines.every(line=>ctx.measureText(line).width<=textWidth)) break;
     }
+    if(size<8){missed.push(tr);continue;}
+    if(fit){ctx.fillStyle='#fff';ctx.fillRect(box.x,box.y,width,height);}else ctx.putImageData(paint,box.x,box.y);
     ctx.fillStyle=light/(width*height)>145?'#151515':'#fff';
     ctx.textAlign='center';
     ctx.textBaseline='middle';
-    for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],box.x+width/2,box.y+height/2+(i-(lines.length-1)/2)*size*1.13,width);
+    for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],area.x+textWidth/2,area.y+textHeight/2+(i-(lines.length-1)/2)*size*1.13,textWidth);
   }
+  return missed;
 }
 const $ = id => document.getElementById(id);
 
@@ -633,7 +673,7 @@ async function editBalloon(chapter,index,image,section,edit) {
         return;
       }
       apply.disabled=true;
-      paintText(canvas,[{box,tr:field.value.trim()}]);
+      if(paintText(canvas,[{box,tr:field.value.trim()}]).length){panel.lastElementChild.textContent='Metin seçili alana sığmadı. Daha geniş bir alan seç.';apply.disabled=false;return;}
       try {
         const blob=await encode(canvas);
         const pages=chapter.pages.map((old,i)=>i!==index?old:{...old,blob,missing:old.missing.filter(text=>text!==select.value)});
@@ -730,12 +770,15 @@ async function createChapter(event) {
           } else {
             const groups=await readGroups(worker,canvas);
             const placements=[];
-            for(const {text,box} of groups) {
-              try {placements.push({box,tr:await translator.translate(text)});} catch {page.missing.push(text);}
+            const balloons=groupBalloonText(canvas,groups);
+            const translated=await translateDialogue(translator,balloons);
+            for(const {text,box,fit,tr} of translated) {
+              if(fit && tr)placements.push({box,tr,fit});
+              else page.missing.push(tr||text);
             }
-            if(placements.length){paintText(canvas,placements);page.blob=await encode(canvas);}
+            if(placements.length){page.missing.push(...paintText(canvas,placements));page.blob=await encode(canvas); }
           }
-        } catch {status.textContent='Sayfa '+pageNumber+' için özgün görsel saklandı.';}
+        } catch {page.missing.push('Bu sayfada metin tanıma veya çeviri tamamlanamadı.');}
         finally {if(canvas)canvas.width=canvas.height=0;}
       }
       pages.push(page);
@@ -750,9 +793,13 @@ async function createChapter(event) {
       publish.disabled=true;
       try{
         await database('readwrite',store=>store.put(chapter));
-        await reloadCatalog(id);
-    const translationStatus=$('auto').checked && (!worker || (!known && !translator))?' · Otomatik çeviri için uygun tarayıcı desteği bulunamadı. Balonları okuyucudan düzenleyebilirsin.':'';
-        $('library-status').hidden=false;$('library-status').textContent=pages.length+' / '+ordered.length+' sayfa yayımlandı.'+translationStatus;
+        const area=$('publish-area');
+        area.replaceChildren();
+        item('span','Bölüm kaydedildi. ',area);
+        const link=item('a','Bölümü aç',area);
+        link.href='/?bolum='+encodeURIComponent(id);
+        status.textContent='Bölüm sunucuya kaydedildi.';
+
       }catch(error){status.textContent=error.message;publish.disabled=false;}
     };
   } catch(error) {status.textContent=error.message || 'Bölüm oluşturulamadı.';}
@@ -762,19 +809,63 @@ async function createChapter(event) {
     submit.disabled=false;
   }
 }
+function groupBalloonText(canvas,groups) {
+  const result=[];
+  for(const group of groups.sort((a,b)=>a.box.y-b.box.y||b.box.x-a.box.x)) {
+    const fit=balloonBox(canvas,group.box);
+    const previous=result.at(-1);
+    if(fit && previous?.fit) {
+      const box={x:Math.min(previous.box.x,group.box.x),y:Math.min(previous.box.y,group.box.y),
+        right:Math.max(previous.box.right,group.box.right),bottom:Math.max(previous.box.bottom,group.box.bottom)};
+      const combined=balloonBox(canvas,box);
+      if(combined && box.y>=previous.fit.y && group.box.y-previous.box.bottom<=32) {
+        previous.box=box;
+        previous.fit=combined;
+        previous.text+=' '+group.text;
+        continue;
+      }
+    }
+    result.push({...group,fit});
+  }
+  return result;
+}
+
+async function translateDialogue(translator,balloons) {
+  const result=[];
+  for(let start=0;start<balloons.length;start+=5) {
+    const batch=balloons.slice(start,start+5);
+    const input=batch.map(({text},i)=>'⟦'+(i+1)+'⟧ '+text).join('\n');
+    let matches=[];
+    try {
+      const output=await translator.translate(input);
+      matches=[...output.matchAll(/⟦\s*(\d+)\s*⟧\s*([\s\S]*?)(?=⟦|$)/g)];
+    } catch {}
+    const mapped=matches.length===batch.length && matches.every((match,i)=>Number(match[1])===i+1 && match[2].trim());
+    for(const [index,balloon] of batch.entries()) {
+      let tr=mapped?matches[index][2].trim():'';
+      if(!mapped) {
+        try {tr=(await translator.translate(balloon.text)).trim();} catch {}
+      }
+      if(tr.toLocaleLowerCase('tr')===balloon.text.toLocaleLowerCase('tr'))tr='';
+      result.push({...balloon,tr});
+    }
+  }
+  return result;
+}
+
 async function readGroups(worker,canvas) {
   const slice=document.createElement('canvas');
   slice.width=canvas.width;
   const groups=[];
   for(let top=0;top<canvas.height;top+=1450){
-    const from=Math.max(0,top-100);
-    slice.height=Math.min(canvas.height-from,top-from+1550);
+    const from=Math.max(0,top-240);
+    slice.height=Math.min(canvas.height-from,top-from+1690);
     slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
     const {data}=await worker.recognize(slice,{}, {blocks:true,text:false});
     for(const block of data.blocks || []) for(const paragraph of block.paragraphs){
       const {x0,x1,y0,y1}=paragraph.bbox;
       const mid=from+(y0+y1)/2;
-      const text=paragraph.text.trim();
+      const text=paragraph.text.replace(/([a-z])-\s*\r?\n\s*([a-z])/gi,'$1$2').replace(/\s+/g,' ').trim();
       if(mid<top || mid>=top+1450 || !/[a-z]{2}/i.test(text) || paragraph.confidence<55) continue;
       groups.push({text,box:{x:Math.max(0,x0-3),right:Math.min(canvas.width,x1+3),y:Math.max(0,from+y0-3),bottom:Math.min(canvas.height,from+y1+3)}});
     }

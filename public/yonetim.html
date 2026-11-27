@@ -388,6 +388,19 @@ function paintText(canvas,placements) {
     }
     const area=fit||box;
     const textWidth=area.right-area.x,textHeight=area.bottom-area.y;
+    const original=fit?null:ctx.getImageData(box.x,box.y,width,height).data;
+    const ink=new Map();
+    if(original) {
+      for(let i=0;i<original.length;i+=4) {
+        const red=original[i],green=original[i+1],blue=original[i+2];
+        const difference=Math.abs(red-paint.data[i])+Math.abs(green-paint.data[i+1])+Math.abs(blue-paint.data[i+2]);
+        if(difference<95)continue;
+        const key=[red,green,blue].map(value=>Math.round(value/24)*24).join(',');
+        const sample=ink.get(key)||{count:0,color:'rgb('+red+','+green+','+blue+')'};
+        sample.count++;
+        ink.set(key,sample);
+      }
+    }
     let lines,size;
     for (size=Math.min(34,Math.floor(textHeight*.8));size>=8;size--) {
       ctx.font='700 '+size+'px Arial, sans-serif';
@@ -403,7 +416,8 @@ function paintText(canvas,placements) {
     }
     if(size<8){missed.push(tr);continue;}
     if(fit){ctx.fillStyle='#fff';ctx.fillRect(box.x,box.y,width,height);}else ctx.putImageData(paint,box.x,box.y);
-    ctx.fillStyle=light/(width*height)>145?'#151515':'#fff';
+    const originalInk=[...ink.values()].sort((a,b)=>b.count-a.count)[0];
+    ctx.fillStyle=originalInk?.color||(light/(width*height)>145?'#151515':'#fff');
     ctx.textAlign='center';
     ctx.textBaseline='middle';
     for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],area.x+textWidth/2,area.y+textHeight/2+(i-(lines.length-1)/2)*size*1.13,textWidth);
@@ -773,7 +787,7 @@ async function createChapter(event) {
             const balloons=groupBalloonText(canvas,groups);
             const translated=await translateDialogue(translator,balloons);
             for(const {text,box,fit,tr} of translated) {
-              if(fit && tr)placements.push({box,tr,fit});
+              if(tr)placements.push({box,tr,fit});
               else page.missing.push(tr||text);
             }
             if(placements.length){page.missing.push(...paintText(canvas,placements));page.blob=await encode(canvas); }
@@ -814,11 +828,18 @@ function groupBalloonText(canvas,groups) {
   for(const group of groups.sort((a,b)=>a.box.y-b.box.y||b.box.x-a.box.x)) {
     const fit=balloonBox(canvas,group.box);
     const previous=result.at(-1);
-    if(fit && previous?.fit) {
+    if(previous) {
       const box={x:Math.min(previous.box.x,group.box.x),y:Math.min(previous.box.y,group.box.y),
         right:Math.max(previous.box.right,group.box.right),bottom:Math.max(previous.box.bottom,group.box.bottom)};
       const combined=balloonBox(canvas,box);
-      if(combined && box.y>=previous.fit.y && group.box.y-previous.box.bottom<=32) {
+      const a=previous.box,b=group.box;
+      const gap=b.y-a.bottom;
+      const overlap=Math.min(a.right,b.right)-Math.max(a.x,b.x);
+      const lineHeight=Math.min(a.bottom-a.y,b.bottom-b.y);
+      const sameBlock=gap>=-3 && gap<=lineHeight*.85 &&
+        overlap>=Math.min(a.right-a.x,b.right-b.x)*.65 &&
+        Math.abs(a.x+a.right-b.x-b.right)<=Math.max(a.right-a.x,b.right-b.x)*.55;
+      if(sameBlock && (combined || (!fit && !previous.fit))) {
         previous.box=box;
         previous.fit=combined;
         previous.text+=' '+group.text;

@@ -19,7 +19,11 @@ function generateMangaCoverSVG(manga) {
 function generateMangaPageSVG(_manga, _chapter, index) {
     const page = state.reader.pages[index];
     if (!page?.blob) return '<p class="p-10 text-center text-rose-300">Sayfa '+(page?.number || index+1)+' eksik</p>';
-    return '<img class="w-full h-auto" src="'+escapeText(page.blob)+'" alt="Sayfa '+page.number+'">';
+    return '<img class="w-full h-auto" data-page-image="'+escapeText(page.blob)+'" alt="Sayfa '+page.number+'">';
+}
+function mountReaderImages(container) {
+    container.querySelectorAll('[data-page-image]').forEach((image,index)=>
+        MangaPictures.mount(image,image.dataset.pageImage,index<2));
 }
 async function loadPublishedCatalog(expected) {
     let records;

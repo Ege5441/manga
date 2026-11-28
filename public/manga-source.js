@@ -101,15 +101,18 @@
   }
 
   async function loadPicture(page,archive,decodePart,signal) {
+    const deadline=AbortSignal.timeout(16000);
+    const requestSignal=signal?AbortSignal.any([signal,deadline]):deadline;
     let failure;
     for(const url of page.urls.slice(0,4)) {
       if(signal?.aborted)throw signal.reason;
+      if(deadline.aborted)break;
       try {
         const embedded=archive.images.get(url)||archive.images.get(url.split(/[?#]/)[0]);
         let blob;
         if(embedded) blob=new Blob([decodePart(embedded.body,embedded.encoding)],{type:embedded.type});
-        else if(url.startsWith('data:'))blob=await (await fetch(url,{signal})).blob();
-        else if(url.startsWith('https:'))blob=await (await fetchSource('image',url,signal)).blob();
+        else if(url.startsWith('data:'))blob=await (await fetch(url,{signal:requestSignal})).blob();
+        else if(url.startsWith('https:'))blob=await (await fetchSource('image',url,requestSignal)).blob();
         else continue;
         const bitmap=await createImageBitmap(blob);
         if(bitmap.width>=160 && bitmap.height>=180)return {blob,bitmap};
@@ -121,7 +124,7 @@
         failure=error;
       }
     }
-    throw failure||Error('Sayfa için görsel adresi bulunamadı.');
+    throw deadline.aborted?Error('Sayfa görseli zamanında yanıt vermedi.'):failure||Error('Sayfa için görsel adresi bulunamadı.');
   }
   globalThis.MangaSource={pageList,fetchSource,loadPicture};
 })();

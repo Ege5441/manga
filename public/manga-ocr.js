@@ -100,9 +100,10 @@
       return data;
     }
     const covered=box=>results.some(group=>intersection(group.box,box)/Math.min(area(group.box),area(box))>.65);
-    for(let top=0;top<H;top+=1150) {
-      const from=Math.max(0,top-210),bottom=Math.min(H,top+1360);
-      const belongs=box=>(box.y+box.bottom)/2>=top && (box.y+box.bottom)/2<top+1150;
+    let retryBudget=4;
+    for(let top=0;top<H;top+=1600) {
+      const from=Math.max(0,top-160),bottom=Math.min(H,top+1760);
+      const belongs=box=>(box.y+box.bottom)/2>=top && (box.y+box.bottom)/2<top+1600;
       slice.width=W;slice.height=bottom-from;
       slice.getContext('2d').drawImage(canvas,0,-from);
       const ratio=width/W;
@@ -112,34 +113,44 @@
       const regions=lightRegions(small.getImageData(0,0,scaled.width,scaled.height).data,scaled.width,scaled.height)
         .map(b=>({x:Math.floor(b.x/ratio),y:from+Math.floor(b.y/ratio),right:Math.min(W,Math.ceil(b.right/ratio)),bottom:Math.min(H,from+Math.ceil(b.bottom/ratio))}))
         .filter(belongs);
+      const blocks=paragraphs(await recognize(slice,psm.SPARSE_TEXT),{x:0,y:from},1,W,H)
+        .filter(group=>belongs(group.box));
+      const inside=(box,region)=>intersection(box,region)/area(box)>.85;
+      const retried=new Set();
       for(const region of regions) {
-        if(results.some(group=>intersection(group.box,region)/area(group.box)>.85))continue;
-        const w=region.right-region.x,h=region.bottom-region.y,scale=w<210?2:1;
-        crop.width=w*scale;crop.height=h*scale;
-        const ctx=crop.getContext('2d');
-        ctx.drawImage(canvas,region.x,region.y,w,h,0,0,crop.width,crop.height);
-        const attempt=async mode=>paragraphs(await recognize(crop,mode),region,scale,W,H);
-        let blocks=await attempt(psm.SINGLE_BLOCK);
-        const combine=parts=>parts.length?{
+        const parts=blocks.filter(group=>inside(group.box,region));
+        const combined=parts.length?{
           text:clean(parts.map(part=>part.text).join(' ')),
           confidence:parts.reduce((total,part)=>total+part.confidence,0)/parts.length,
           box:parts.map(part=>part.box).reduce(union)
         }:null;
-        let candidate=combine(blocks);
-        if(!candidate || !reliable(candidate.text,candidate.confidence,true)) {
-          ctx.filter='grayscale(1) contrast(1.55)';
-          ctx.drawImage(canvas,region.x,region.y,w,h,0,0,crop.width,crop.height);
-          blocks=await attempt(psm.SPARSE_TEXT);
-          candidate=combine(blocks)||candidate;
+        if(combined && reliable(combined.text,combined.confidence,true)){
+          if(!covered(combined.box))results.push({...combined,region});
+          for(const group of parts)retried.add(group);
+          continue;
         }
+        if(retryBudget===0 || !parts.length && regions.length>4)continue;
+        retryBudget--;
+        const w=region.right-region.x,h=region.bottom-region.y,scale=w<210?2:1;
+        crop.width=w*scale;crop.height=h*scale;
+        const ctx=crop.getContext('2d');
+        ctx.filter='grayscale(1) contrast(1.35)';
+        ctx.drawImage(canvas,region.x,region.y,w,h,0,0,crop.width,crop.height);
+        const attempt=paragraphs(await recognize(crop,psm.SINGLE_BLOCK),region,scale,W,H);
+        const candidate=attempt.length?{
+          text:clean(attempt.map(part=>part.text).join(' ')),
+          confidence:attempt.reduce((total,part)=>total+part.confidence,0)/attempt.length,
+          box:attempt.map(part=>part.box).reduce(union)
+        }:null;
+        for(const group of parts)retried.add(group);
         if(candidate && reliable(candidate.text,candidate.confidence,true) && !covered(candidate.box)){
           results.push({...candidate,region});
-        } else {
-          review.push({box:region,text:candidate?.text||''});
+        } else if(combined || candidate) {
+          review.push({box:(candidate||combined).box,text:(candidate||combined).text});
         }
       }
-      for(const group of paragraphs(await recognize(slice,psm.SPARSE_TEXT),{x:0,y:from},1,W,H)) {
-        if(!belongs(group.box)||covered(group.box))continue;
+      for(const group of blocks) {
+        if(retried.has(group)||covered(group.box))continue;
         if(reliable(group.text,group.confidence,false))results.push(group);
         else if(group.confidence>=42 && /[A-Za-z]{3,}/.test(group.text) && group.text.split(' ').length>=2)
           review.push(group);

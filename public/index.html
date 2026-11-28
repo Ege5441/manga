@@ -997,6 +997,7 @@
                 }
                 allPagesHTML += `</div>`;
                 canvasArea.innerHTML = allPagesHTML;
+                mountReaderImages(canvasArea);
                 canvasArea.scrollTo({ top: 0 });
                 return;
             }
@@ -1037,6 +1038,7 @@
                 document.getElementById("prevPageBtn").disabled = currentPage <= 0;
                 document.getElementById("nextPageBtn").disabled = currentPage >= totalPages - 1;
             }
+            mountReaderImages(canvasArea);
         }
 
         // Klavye Ok Tuşları ve ESC Desteği
@@ -1092,5 +1094,5 @@
             }).catch(error=>showToast(error.message,"info"));
         });
     </script>
-<script src="/live.js"></script></body>
+<script src="/manga-pictures.js"></script><script src="/live.js"></script></body>
 </html>

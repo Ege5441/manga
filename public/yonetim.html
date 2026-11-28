@@ -22,6 +22,7 @@ header nav{display:flex;gap:8px;flex-wrap:wrap}.hero{background:linear-gradient(
   </div>
   <label>Tür <select id="format"><option value="manga">Manga</option><option value="manhwa">Manhwa</option></select></label><label>Kapak görseli <input id="cover-file" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Bölüm arşivi (.mhtml) <input id="source" type="file" accept=".mhtml,.mht" disabled></label>
   <label>Bölüm bağlantısı <input id="chapter-url" type="url" placeholder="https://…" /></label><label><input id="auto" type="checkbox" checked> Otomatik Türkçe çeviriyi dene</label>
+  <p id="translation-setup" hidden><button id="prepare-translation" type="button">Çeviri modelini hazırla</button> <span id="model-status" role="status"></span></p>
   <label><input id="replace-chapter" type="checkbox"> Bu bölüm yayımlandıysa, önizlemeden sonra güncelle</label>
 <button id="start" type="submit">Bölümü hazırla</button> <button type="button" id="cancel-processing" hidden>İşlemi durdur</button>
   <p id="status" role="status"></p>
@@ -30,6 +31,7 @@ header nav{display:flex;gap:8px;flex-wrap:wrap}.hero{background:linear-gradient(
 <h1 id="view-title">Manga kitaplığı</h1>
 <div class="toolbar" id="search-bar"><input id="search" placeholder="Manga ara" aria-label="Manga ara"></div><div id="reader"></div>
 </main>
+<script src="/manga-pictures.js"></script>
 <script src="/manga-source.js"></script>
 <script src="/manga-ocr.js"></script>
 <script src="/manga-translate.js"></script>
@@ -501,7 +503,8 @@ function showSeries(key) {
   for (const chapter of group) {
     const entry = item('button','Bölüm '+chapter.number,$('reader'));
     entry.className='card';
-    entry.onclick=async()=>{try{const record=await api("/api/chapters/"+chapter.id); showChapter(record);}catch(error){item("p",error.message,$("reader"));}};
+    entry.onclick=async()=>{try{const record=await api("/api/chapters/"+chapter.id); showChapter(record);}
+      catch(error){item("p",error.message,$("reader"));}};
   }
 }
 function showChapter(chapter) {
@@ -522,12 +525,11 @@ function showChapter(chapter) {
     const edit=item('button','Balonu düzenle',bar);edit.dataset.admin="";edit.hidden=!admin;
     const image=item('img','',section);
     image.alt='Sayfa '+page.number;
-    image.loading='lazy';
     image.className='reader-picture';
-    image.onload=()=>image.classList.toggle('long-page',image.naturalHeight>image.naturalWidth*3);
+    if(chapter.format==='manhwa')image.classList.add('long-page');
     const url=typeof page.blob==="string"?page.blob:URL.createObjectURL(page.blob);
     if(url.startsWith("blob:"))urls.push(url);
-    image.src=url;
+    MangaPictures.mount(image,url,chapter.format!=='manhwa'||index<2);
     const save=item('a','Sayfayı indir',bar);
     const extension={'image/webp':'webp','image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/avif':'avif'}[page.blob.type] || (page.pathname?.split('.').at(-1)||'img');
     save.href=url;save.download='sayfa-'+page.number+'.'+extension;
@@ -615,7 +617,8 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
     const apply=item('button','Balona yaz ve kaydet',panel);
     const cancel=item('button','İptal',panel);
     item('p','Görselde İngilizce yazının etrafına bir dikdörtgen çiz.',panel);
-    image.hidden=true;
+    const picture=image.closest('.manga-picture');
+    picture.hidden=true;
     section.append(canvas);
     canvas.style.touchAction='none';
     const point=e=>{
@@ -632,7 +635,7 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
       start=null;
       panel.lastElementChild.textContent='Alan seçildi. Türkçe metni girip kaydet.';
     };
-    cancel.onclick=()=>{panel.remove();canvas.remove();image.hidden=false;edit.disabled=false;};
+    cancel.onclick=()=>{panel.remove();canvas.remove();picture.hidden=false;edit.disabled=false;};
     apply.onclick=async()=>{
       if(!box || box.right-box.x<8 || box.bottom-box.y<8 || !field.value.trim()) {
         panel.lastElementChild.textContent='Bir alan seç ve Türkçe metni gir.';
@@ -646,9 +649,13 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
         const updated={...chapter,pages,replace:true};
         if(chapter.pages.some(page=>typeof page.blob!=='string')){
           chapter.pages=pages;
-          image.src=URL.createObjectURL(blob);
-          urls.push(image.src);
           cancel.click();
+          const url=URL.createObjectURL(blob);
+          urls.push(url);
+          MangaPictures.mount(image,url);
+          const save=section.querySelector('a[download]');
+          save.href=url;
+          save.download='sayfa-'+page.number+({'image/webp':'.webp','image/jpeg':'.jpg'}[blob.type]||'.png');
           barLabel.textContent='Sayfa '+page.number+(pages[index].missing.length?' · '+pages[index].missing.length+' metin kaldı':'');
           section.querySelector('.unmatched')?.remove();
           if(pages[index].missing.length)item('small',pages[index].missing.join(' / '),section).className='unmatched';
@@ -666,7 +673,8 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
 }
 
 function encode(canvas) {
-  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),'image/webp',.94));
+  const type=Math.max(canvas.width,canvas.height)>16383?'image/jpeg':'image/webp';
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),type,.94));
 }
 const prototypeNormalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 function prototypeSimilarity(a, b) {
@@ -789,18 +797,57 @@ function preparedPage(urls) {
   return '';
 }
 
-async function processPage(worker,bitmap,entries,translation,format,signal) {
+function until(promise,signal) {
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(signal.reason);
+    if(signal.aborted)abort();
+    else signal.addEventListener('abort',abort,{once:true});
+    promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
+  });
+}
+
+const canTranslate=typeof window.Translator?.create==='function';
+$('translation-setup').hidden=!canTranslate;
+$('prepare-translation').onclick=async()=>{
+  const button=$('prepare-translation'),status=$('model-status');
+  button.disabled=true;
+  try {
+    status.textContent='Çeviri modeli hazırlanıyor…';
+    const translator=await window.Translator.create({
+      sourceLanguage:'en',targetLanguage:'tr',
+      monitor(monitor){
+        monitor.addEventListener('downloadprogress',event=>{
+          status.textContent='Model yükleniyor · %'+Math.round(event.loaded*100);
+        });
+      }
+    });
+    translator.destroy();
+    status.textContent='Model hazır.';
+  }catch{status.textContent='Model açılamadı.';}
+  finally{button.disabled=false;}
+};
+
+async function processPage(worker,bitmap,entries,translation,format,signal,onSlowOCR) {
   const canvas=document.createElement('canvas');
   canvas.width=bitmap.width;canvas.height=bitmap.height;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   try {
     ctx.drawImage(bitmap,0,0);
+    const timer=AbortSignal.timeout(14000);
+    const ocrSignal=AbortSignal.any([signal,timer]);
+    async function ocr(promise){
+      try{return await until(promise,ocrSignal);}
+      catch(error){
+        if(timer.aborted){onSlowOCR();throw Error('OCR bu sayfada zaman sınırına ulaştı.');}
+        throw error;
+      }
+    }
     if(entries.length){
-      const words=await prototypeReadWords(worker,canvas,signal);
+      const words=await ocr(prototypeReadWords(worker,canvas,ocrSignal));
       const missing=prototypeLetter(canvas,entries,words);
       return {rendered:missing.length<entries.length?await encode(canvas):null,review:missing.map(tr=>({tr,text:''}))};
     }
-    const scanned=await MangaOCR.scan(worker,canvas,window.Tesseract.PSM,signal,{rightToLeft:format==='manga'});
+    const scanned=await ocr(MangaOCR.scan(worker,canvas,window.Tesseract.PSM,ocrSignal,{rightToLeft:format==='manga'}));
     const translated=await MangaTranslate.translate(scanned.groups,translation);
     const review=[...scanned.review];
     const planned=[];
@@ -838,10 +885,15 @@ async function createChapter(event) {
   cancel.onclick=()=>{controller.abort();status.textContent='İşlem durduruluyor…';};
   cancel.hidden=false;
   submit.disabled=true;
-  const browserTask=auto && typeof window.Translator?.create==='function'
-    ? window.Translator.create({sourceLanguage:'en',targetLanguage:'tr',signal}).catch(()=>null)
+  const modelSetup=new AbortController();
+  const browserSignal=AbortSignal.any([signal,modelSetup.signal]);
+  const modelTimer=setTimeout(()=>modelSetup.abort(),18000);
+  const browserTask=auto && canTranslate
+    ? until(Promise.resolve().then(()=>window.Translator.create({sourceLanguage:'en',targetLanguage:'tr',signal:browserSignal})),browserSignal)
+      .catch(()=>null).finally(()=>clearTimeout(modelTimer))
     : Promise.resolve(null);
   let worker;
+  const downloads=new Map();
   const pages=[],unavailable=[],sourceErrors={};
   try{
     status.textContent='Bölüm kaynağı hazırlanıyor…';
@@ -861,26 +913,40 @@ async function createChapter(event) {
     let translatorStatus='',providerError='';
     const translation={signal,onError:error=>{providerError=error.message;}};
     if(auto){
-      status.textContent='Metin tanıma hazırlanıyor…';
-      const serverTask=needsTranslator?MangaTranslate.serverAvailable(signal).catch(()=>false):false;
-      try {worker=await window.Tesseract.createWorker('eng',1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr'});}
-      catch {translatorStatus='OCR açılamadı. Görseller çevirisiz hazırlandı.';}
-      if(worker&&needsTranslator){
-        translation.server=await serverTask;
-        if(!translation.server){
-          status.textContent='Tarayıcının çeviri modeli bekleniyor…';
-          translation.browser=await browserTask;
+      if(needsTranslator){
+        status.textContent='Türkçe çeviri motoru denetleniyor…';
+        translation.server=await MangaTranslate.serverAvailable(signal).catch(()=>false);
+        if(!translation.server)translation.browser=await browserTask;
+        else browserTask.then(browser=>{translation.browser=browser;});
+        if(!translation.server&&!translation.browser)translatorStatus='Çeviri motoru açılamadı. Sayfalar özgün görsellerle hazırlandı.'+
+          (canTranslate?' Sonraki denemeden önce Çeviri modelini hazırla düğmesini kullan.':'');
+      }
+      const hasPrepared=ordered.some(page=>preparedPages.includes(preparedPage(page.urls)));
+      if(hasPrepared||translation.server||translation.browser){
+        status.textContent='Metin tanıma hazırlanıyor…';
+        const setup=Promise.resolve().then(()=>window.Tesseract.createWorker('eng',1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr'}));
+        try {worker=await until(setup,AbortSignal.any([signal,AbortSignal.timeout(20000)]));}
+        catch {
+          setup.then(late=>late.terminate()).catch(()=>{});
+          translatorStatus='OCR açılamadı. Görseller çevirisiz hazırlandı.';
         }
-        if(!translation.server&&!translation.browser)translatorStatus='Çeviri motoru açılamadı. OCR metni inceleme için listelendi.';
       }
     }
+    function queue(index){
+      if(index>=ordered.length)return;
+      const job=MangaSource.loadPicture(ordered[index],archive,decodePart,signal)
+        .then(picture=>({picture}),error=>({error}));
+      downloads.set(index,job);
+    }
+    for(let index=0;index<3;index++)queue(index);
     for(const [index,source] of ordered.entries()){
       signal.throwIfAborted();
       const number=source.number;
       status.textContent='Sayfa '+(index+1)+' / '+ordered.length+' · Görsel hazırlanıyor…';
-      let picture;
-      try {picture=await MangaSource.loadPicture(source,archive,decodePart,signal);}
-      catch(error){
+      const {picture,error}=await downloads.get(index);
+      downloads.delete(index);
+      queue(index+3);
+      if(error){
         signal.throwIfAborted();
         if(error.sessionExpired)throw error;
         unavailable.push(number);sourceErrors[number]=error.message;
@@ -888,15 +954,19 @@ async function createChapter(event) {
       }
       const page={number,blob:picture.blob,missing:[],review:[]};
       try{
-        if(worker){
+        const prepared=preparedPages.indexOf(preparedPage(source.urls));
+        if(worker && (prepared>=0 || translation.server || (translation.browser&&!translation.browserFailed))){
           status.textContent='Sayfa '+(index+1)+' / '+ordered.length+' · OCR ve çeviri…';
-          const prepared=preparedPages.indexOf(preparedPage(source.urls));
           const entries=prepared>=0?script[prepared].split('\n'):[];
-          const result=await processPage(worker,picture.bitmap,entries,translation,format,signal);
+          const result=await processPage(worker,picture.bitmap,entries,translation,format,signal,()=>{
+            worker.terminate().catch(()=>{});
+            worker=null;
+            translatorStatus='OCR zaman sınırına ulaştı. Kalan görseller çevirisiz hazırlandı.';
+          });
           if(result.rendered)page.blob=result.rendered;
           page.review=result.review;
           if(!result.rendered&&!page.review.length)page.review.push({text:'Bu sayfada okunabilir metin bulunamadı.'});
-        }
+        }else if(auto)page.review.push({text:'Bu sayfa otomatik olarak çevrilemedi.'});
       }catch(error){
         signal.throwIfAborted();
         page.review.push({text:'Metin işlenemedi: '+error.message});
@@ -928,9 +998,12 @@ async function createChapter(event) {
     };
   }catch(error){status.textContent=signal.aborted?'İşlem durduruldu.':error.message||'Bölüm hazırlanamadı.';}
   finally {
-    if(worker)await worker.terminate().catch(()=>{});
     controller.abort();
-    (await browserTask)?.destroy();
+    for(const job of downloads.values())job.then(({picture})=>picture?.bitmap.close());
+    if(worker)await worker.terminate().catch(()=>{});
+    clearTimeout(modelTimer);
+    modelSetup.abort();
+    try{(await browserTask)?.destroy();}catch{}
     submit.disabled=false;
     cancel.hidden=true;
   }

@@ -3,7 +3,7 @@
   const unchanged = (source,output) => normalize(source)===normalize(output);
 
   async function serverAvailable(signal) {
-    const response=await fetch('/api/translate',{cache:'no-store',signal});
+    const response=await fetch('/api/translate',{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
     if(!response.ok)return false;
     return (await response.json()).available===true;
   }
@@ -27,27 +27,36 @@
     const result=[];
     for(const line of lines) {
       signal?.throwIfAborted();
-      result.push(await translator.translate(line,{signal}));
+      try {result.push(await translator.translate(line,{signal}));}
+      catch(error){signal?.throwIfAborted();result.push('');}
     }
     return result;
   }
 
-  async function translate(groups,{server,browser,signal,onError}) {
+  async function translate(groups,state) {
+    const {signal,onError}=state;
     const result=[];
     for(let i=0;i<groups.length;i+=8){
       signal?.throwIfAborted();
-      const batch=groups.slice(i,i+8),lines=batch.map(group=>group.text);
+      const batch=groups.slice(i,i+8);
+      const eligible=batch.filter(group=>group.text.trim()&&group.text.length<=800);
+      const lines=eligible.map(group=>group.text);
       let translations;
-      if(server){
-        try {translations=await serverBatch(lines,signal);}
-        catch(error){signal?.throwIfAborted();onError(error);}
+      if(lines.length&&state.server){
+        try {
+          translations=await serverBatch(lines,AbortSignal.any([signal,AbortSignal.timeout(14000)]));
+        } catch(error){
+          signal.throwIfAborted();
+          state.server=false;
+          onError(Error('Sunucu çevirisi durdu. '+error.message));
+        }
       }
-      if(!translations && browser) {
-        try {translations=await browserBatch(browser,lines,signal);}
-        catch(error){signal?.throwIfAborted();onError(error);}
+      if(lines.length && !translations && state.browser && !state.browserFailed) {
+        try {translations=await browserBatch(state.browser,lines,AbortSignal.any([signal,AbortSignal.timeout(9000)]));}
+        catch(error){signal.throwIfAborted();state.browserFailed=true;onError(Error('Tarayıcı çevirisi durdu. '+error.message));}
       }
-      for(const [index,group] of batch.entries()){
-        const tr=translations?.[index]?.trim()||'';
+      for(const group of batch){
+        const tr=translations?.[eligible.indexOf(group)]?.trim()||'';
         result.push({...group,tr:tr && !unchanged(group.text,tr)?tr:''});
       }
     }

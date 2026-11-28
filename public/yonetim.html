@@ -20,7 +20,7 @@ header nav{display:flex;gap:8px;flex-wrap:wrap}.hero{background:linear-gradient(
     <label>Manga adı <input id="manga-name" required maxlength="120"></label>
     <label>Bölüm numarası <input id="chapter-number" required type="number" min="0.1" step="any"></label>
   </div>
-  <label>Bölüm arşivi (.mhtml) <input id="source" type="file" accept=".mhtml,.mht" disabled></label>
+  <label>Tür <select id="format"><option value="manga">Manga</option><option value="manhwa">Manhwa</option></select></label><label>Kapak görseli <input id="cover-file" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Bölüm arşivi (.mhtml) <input id="source" type="file" accept=".mhtml,.mht" disabled></label>
   <label>Bölüm bağlantısı <input id="chapter-url" type="url" placeholder="https://…" /></label><label><input id="auto" type="checkbox" checked> Otomatik Türkçe çeviriyi dene</label>
   <button id="start" type="submit">Bölümü hazırla</button>
   <p id="status" role="status"></p>
@@ -445,7 +445,7 @@ async function database(_mode,action) {
     getAll:()=>api('/api/chapters'),
     async put(chapter) {
       const pages=[];
-for(const page of chapter.pages){
+async function uploadPage(page){
  if(typeof page.blob==='string' && page.pathname){return page;}
  let img=page.blob;
  if(img.size>2900000){
@@ -466,7 +466,9 @@ for(const page of chapter.pages){
  return {number:page.number,missing:page.missing,pathname};
 }
 for(let i=0;i<chapter.pages.length;i+=3)pages.push(...await Promise.all(chapter.pages.slice(i,i+3).map(uploadPage)));
-      return api('/api/chapters','POST',{...chapter,pages});
+      const coverPath=chapter.coverFile?(await uploadPage({number:'kapak',blob:chapter.coverFile})).pathname:undefined;
+      const {coverFile,...metadata}=chapter;
+      return api('/api/chapters','POST',{...metadata,pages,coverPath});
     }
   });
 }
@@ -600,6 +602,10 @@ function showChapter(chapter) {
     edit.onclick=()=>editBalloon(chapter,index,image,section,edit,barLabel);
   }
   const numbers=[...new Set([...frames.keys(),...chapter.unavailable])].sort((a,b)=>a-b);
+  if(chapter.format==="manhwa") {
+    for(const number of numbers)if(!frames.has(number))item("p","Sayfa "+number+" eksik",$("reader"));
+    return;
+  }
   const missing=item('p','',$('reader'));
   const pager=item('nav','',$('reader'));pager.className='pager';pager.setAttribute('aria-label','Sayfa gezintisi');
   const prev=item('button','← Önceki',pager);
@@ -716,14 +722,127 @@ async function editBalloon(chapter,index,image,section,edit) {
 function encode(canvas) {
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),'image/webp',.94));
 }
+const prototypeNormalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+function prototypeSimilarity(a, b) {
+  if (a === b) return 1;
+  if (Math.abs(a.length - b.length) > Math.max(a.length, b.length) * .30) return 0;
+  let previous = Array.from({length:b.length+1}, (_, i) => i);
+  for (let i=1; i<=a.length; i++) {
+    const row = [i];
+    for (let j=1; j<=b.length; j++) row[j] = Math.min(row[j-1]+1, previous[j]+1, previous[j-1]+(a[i-1]!==b[j-1]));
+    previous = row;
+  }
+  return 1 - previous[b.length] / Math.max(a.length,b.length,1);
+}
+
+async function prototypeReadWords(worker, canvas) {
+  const slice = document.createElement('canvas');
+  slice.width = canvas.width;
+  const height = 1450;
+  const words = [];
+  for (let top=0; top<canvas.height; top+=height) {
+    const from = Math.max(0, top-100);
+    slice.height = Math.min(canvas.height-from, height+top-from+100);
+    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
+    const {data} = await worker.recognize(slice, {}, {blocks:true,text:false});
+    for (const block of data.blocks || []) for (const paragraph of block.paragraphs) for (const line of paragraph.lines) {
+      const middle = from+(line.bbox.y0+line.bbox.y1)/2;
+      if (middle<top || middle>=top+height) continue;
+      const row = line.words.filter(word => prototypeNormalize(word.text));
+      if (row.length) words.push({y:middle, words:row.map(word=>({...word.bbox,y0:word.bbox.y0+from,y1:word.bbox.y1+from,text:prototypeNormalize(word.text)}))});
+    }
+  }
+  return words.sort((a,b)=>a.y-b.y).flatMap(row=>row.words);
+}
+
+function prototypeMatchWords(words, needle, start) {
+  const target = prototypeNormalize(needle);
+  const cutoff = target.length < 9 ? 1 : .79;
+  let best = null;
+  for (let i=start;i<words.length;i++) {
+    let candidate = '';
+    for (let j=i;j<words.length;j++) {
+      if (words[j].y1-words[i].y0>330) break;
+      candidate += words[j].text;
+      if (candidate.length>target.length*1.27) break;
+      const score = prototypeSimilarity(candidate,target);
+      if (score>=cutoff && (!best || score>best.score)) {
+        best={start:i,end:j+1,score};
+        if (score===1) return best;
+      }
+    }
+  }
+  return best;
+}
+
+function prototypeLetter(canvas, entries, words) {
+  const ctx = canvas.getContext('2d');
+  let cursor = 0;
+  const placements = [];
+  const missing = [];
+  for (const entry of entries) {
+    const [en,tr] = entry.split('|');
+    const match = prototypeMatchWords(words,en,cursor);
+    if (!match) {missing.push(tr); continue;}
+    const group = words.slice(match.start,match.end);
+    cursor = match.end;
+    const box = {
+      x:Math.max(0,Math.min(...group.map(w=>w.x0))-3),
+      y:Math.max(0,Math.min(...group.map(w=>w.y0))-3),
+      right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
+      bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
+    };
+    placements.push({box,tr});
+  }
+  for (const {box,tr} of placements) {
+    const width=box.right-box.x, height=box.bottom-box.y;
+    const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
+    const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
+    const paint=ctx.createImageData(width,height);
+    let light=0;
+    for(let y=0;y<height;y++) {
+      const index=y*4;
+      for(let x=0;x<width;x++) {
+        const pos=(y*width+x)*4;
+        for(let c=0;c<3;c++) paint.data[pos+c]=(left[index+c]*(width-x)+right[index+c]*x)/width;
+        paint.data[pos+3]=255;
+        light+=paint.data[pos]*.2126+paint.data[pos+1]*.7152+paint.data[pos+2]*.0722;
+      }
+    }
+    ctx.putImageData(paint,box.x,box.y);
+    let lines,size;
+    for (size=Math.min(34,Math.floor(height*.8));size>=8;size--) {
+      ctx.font='700 '+size+'px Arial, sans-serif';
+      lines=[];
+      let line='';
+      for(const word of tr.split(' ')) {
+        const next=line ? line+' '+word : word;
+        if(line && ctx.measureText(next).width>width) {lines.push(line);line=word;}
+        else line=next;
+      }
+      if(line) lines.push(line);
+      if(lines.length*size*1.13<=height && lines.every(line=>ctx.measureText(line).width<=width)) break;
+    }
+    ctx.fillStyle=light/(width*height)>145?'#151515':'#fff';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],box.x+width/2,box.y+height/2+(i-(lines.length-1)/2)*size*1.13,width);
+  }
+  return missing;
+}
+
+
 async function createChapter(event) {
   event.preventDefault();
   if(!admin)return;
   const name=$('manga-name').value.trim(), number=String(Number($('chapter-number').value));
   const file=$('source').files[0], address=$('chapter-url').value.trim();
   if((!file && !address) || !name || !Number.isFinite(Number(number)) || Number(number)<=0) return;
+  const translationTask=$('auto').checked && typeof window.Translator?.create==='function'
+    ? window.Translator.create({sourceLanguage:'en',targetLanguage:'tr'}).catch(()=>null) : Promise.resolve(null);
+  const coverFile=$('cover-file').files[0], format=$('format').value;
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([seriesKey(name),number]))); const id=Array.from(new Uint8Array(digest).slice(0,16),byte=>byte.toString(16).padStart(2,"0")).join("");
-  if(chapters.some(chapter=>chapter.id===id)){$('status').textContent='Bu manga ve bölüm zaten var.';return;}
+  if(chapters.some(chapter=>chapter.id===id)){$('status').textContent='Bu manga ve bölüm zaten var.';(await translationTask)?.destroy();return;}
   const submit=$('start'), status=$('status');
   submit.disabled=true;
   let worker,translator;
@@ -743,19 +862,9 @@ async function createChapter(event) {
     const ordered=candidates.filter(img=>!(known && (img.getAttribute('src')||'').includes('/e02119.webp')));
     if(!ordered.length) throw Error('Arşivde manga sayfası bulunamadı.');
     if($('auto').checked) {
-      if(!known && typeof window.Translator?.create==='function') {
-        const options={sourceLanguage:'en',targetLanguage:'tr'};
-        try {
-          const availability=await Translator.availability(options);
-          if(availability!=='unavailable') {
-            translator=await Translator.create({...options,monitor(monitor){
-              monitor.addEventListener('downloadprogress',event=>{
-                status.textContent='Çeviri modeli indiriliyor · %'+Math.round(event.loaded*100);
-              });
-            }});
-          }
-        } catch {}
-      }
+      if(!known)status.textContent='Türkçe çeviri modeli hazırlanıyor…';
+      translator=await translationTask;
+      if(!known&&!translator)status.textContent='Tarayıcı çeviri modeli açılamadı. OCR metni düzenleme için saklanacak.';
       try {
         status.textContent='Metin tanıma hazırlanıyor…';
         worker=await window.Tesseract.createWorker('eng');
@@ -769,7 +878,7 @@ async function createChapter(event) {
       if(!original){unavailable.push(pageNumber);continue;}
       const entries=known?(script[index]?.split('\n')||[]):[];
       const page={number:pageNumber,blob:original,missing:entries.map(entry=>entry.split('|')[1])};
-      if(worker && (entries.length || translator)) {
+      if(worker) {
         let canvas;
         try {
           const bitmap=await createImageBitmap(original);
@@ -777,15 +886,15 @@ async function createChapter(event) {
           canvas.width=bitmap.width;canvas.height=bitmap.height;
           canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
           if(entries.length) {
-            const words=await readWords(worker,canvas);
-            const missing=letter(canvas,entries,words);
+            const words=await prototypeReadWords(worker,canvas);
+            const missing=prototypeLetter(canvas,entries,words);
             if(missing.length<entries.length) page.blob=await encode(canvas);
             page.missing=missing;
           } else {
             const groups=await readGroups(worker,canvas);
             const placements=[];
             const balloons=groupBalloonText(canvas,groups);
-            const translated=await translateDialogue(translator,balloons);
+            const translated=translator?await translateDialogue(translator,balloons):balloons;
             for(const {text,box,fit,tr} of translated) {
               if(tr)placements.push({box,tr,fit});
               else page.missing.push(tr||text);
@@ -798,11 +907,11 @@ async function createChapter(event) {
       pages.push(page);
     }
     if(!pages.length) throw Error('Arşivde açılabilir görsel bulunamadı. Görselleri içeren MHTML yükle.');
-    const chapter={id,name,number,pages,unavailable};
+    const chapter={id,name,number,pages,unavailable,format,coverFile};
     showChapter(chapter);
     $('publish-area').hidden=false;const publish=item('button','Bölümü yayımla',$('publish-area'));item('span','  Taslak · yalnızca bu ekranda görünür',$('publish-area'));
     publish.dataset.publish='yes';
-    status.textContent=pages.length+' / '+ordered.length+' sayfa hazır. Önizlemeyi kontrol et.';
+    status.textContent=pages.length+' / '+ordered.length+' sayfa hazır. '+($('auto').checked&&!known&&!translator?'Çeviri modeli açılamadı. ':'')+'Önizlemeyi kontrol et.';
     publish.onclick=async()=>{
       publish.disabled=true;
       try{
@@ -811,7 +920,7 @@ async function createChapter(event) {
         area.replaceChildren();
         item('span','Bölüm kaydedildi. ',area);
         const link=item('a','Bölümü aç',area);
-        link.href='/?bolum='+encodeURIComponent(id);
+        link.href='/'+encodeURIComponent(name.trim().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')||'seri')+'.html?bolum='+encodeURIComponent(id);
         status.textContent='Bölüm sunucuya kaydedildi.';
 
       }catch(error){status.textContent=error.message;publish.disabled=false;}
@@ -819,7 +928,7 @@ async function createChapter(event) {
   } catch(error) {status.textContent=error.message || 'Bölüm oluşturulamadı.';}
   finally {
     if(worker)await worker.terminate().catch(()=>{});
-    translator?.destroy();
+    (translator||await translationTask)?.destroy();
     submit.disabled=false;
   }
 }
@@ -882,12 +991,18 @@ async function readGroups(worker,canvas) {
     const from=Math.max(0,top-240);
     slice.height=Math.min(canvas.height-from,top-from+1690);
     slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
-    const {data}=await worker.recognize(slice,{}, {blocks:true,text:false});
+    const options={blocks:true,text:false};
+    let {data}=await worker.recognize(slice,{},options);
+    if(!data.blocks?.length) {
+      await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.AUTO});
+      try {({data}=await worker.recognize(slice,{},options));}
+      finally {await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});}
+    }
     for(const block of data.blocks || []) for(const paragraph of block.paragraphs){
       const {x0,x1,y0,y1}=paragraph.bbox;
       const mid=from+(y0+y1)/2;
       const text=paragraph.text.replace(/([a-z])-\s*\r?\n\s*([a-z])/gi,'$1$2').replace(/\s+/g,' ').trim();
-      if(mid<top || mid>=top+1450 || !/[a-z]{2}/i.test(text) || paragraph.confidence<55) continue;
+      if(mid<top || mid>=top+1450 || !/\p{L}/u.test(text)) continue;
       groups.push({text,box:{x:Math.max(0,x0-3),right:Math.min(canvas.width,x1+3),y:Math.max(0,from+y0-3),bottom:Math.min(canvas.height,from+y1+3)}});
     }
   }

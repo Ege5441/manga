@@ -1,1 +1,10 @@
-{"framework":null,"outputDirectory":"public"}
+{
+  "framework": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/:series((?!index\\.html$|yonetim\\.html$)[^/]+\\.html)",
+      "destination": "/index.html"
+    }
+  ]
+}

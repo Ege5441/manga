@@ -873,7 +873,7 @@
             const images=new Map(record.pages.map(page=>[page.number,page]));
             const numbers=[...new Set([...images.keys(),...record.unavailable])].sort((a,b)=>a-b);
             state.reader.pages=numbers.map(number=>images.get(number)||{number});
-            history.replaceState(null,"","/?bolum="+encodeURIComponent(selected.id));
+            history.replaceState(null,"",seriesPath(manga.title)+"?bolum="+encodeURIComponent(selected.id));
             state.reader.seriesId = seriesId;
             state.reader.chapterNum = Number(chapterNum);
             state.reader.currentPage = 0;
@@ -899,7 +899,7 @@
             `).join("");
 
             updateChapterNavButtons(sortedChapters);
-            renderReaderPages();
+            setReaderMode(record.format==="manhwa"?"webtoon":"single");
         }
 
         function closeReader() {
@@ -1084,9 +1084,11 @@
             renderGenrePills();
             renderMangaGrid();
             renderTopSidebar();
-            loadPublishedCatalog().then(()=>{
+            loadPublishedCatalog(new URLSearchParams(location.search).get("bolum")).then(()=>{
               const id=new URLSearchParams(location.search).get("bolum");
-              for(const manga of MANGA_DATA){const chapter=manga.chapters.find(ch=>ch.id===id);if(chapter){openReader(manga.id,chapter.number);break;}}
+              for(const manga of MANGA_DATA){const chapter=manga.chapters.find(ch=>ch.id===id);if(chapter){openReader(manga.id,chapter.number);return;}}
+              const series=MANGA_DATA.find(manga=>seriesPath(manga.title).toLowerCase()===location.pathname.toLowerCase());
+              if(series)openSeriesModal(series.id);
             }).catch(error=>showToast(error.message,"info"));
         });
     </script>

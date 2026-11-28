@@ -27,8 +27,8 @@ async function catalog() {
   return Promise.all(entries.map(async blob=>{
     const result=await fetch(blob.url+'?v='+encodeURIComponent(String(blob.uploadedAt)),{cache:'no-store'});
     if(!result.ok)throw Error('Kitaplık okunamadı.');
-    const {id,name,number,pages}=await result.json();
-    return {id,name,number,cover:pages?.[0]?.blob};
+    const {id,name,number,pages,cover,format}=await result.json();
+    return {id,name,number,cover:cover||pages?.[0]?.blob,customCover:!!cover,format};
   }));
 }
 function body(req) {
@@ -88,10 +88,12 @@ export default async function handler(req,res) {
         for(const blob of result.blobs)allowed.set(blob.pathname,blob.url);
         cursor=result.hasMore?result.cursor:undefined;
       }while(cursor);
-      if(input.pages.some(p=>!allowed.has(p.pathname)))return error(res,400,'Bir sayfa depoda bulunamadı.');
+      if(input.pages.some(p=>!allowed.has(p.pathname)) || (input.coverPath && !allowed.has(input.coverPath)))return error(res,400,'Bir sayfa veya kapak depoda bulunamadı.');
+      const cover=input.coverPath?allowed.get(input.coverPath):existing?.cover;
+      const format=input.format==='manhwa'?'manhwa':input.format==='manga'?'manga':existing?.format||'manga';
       const pages=input.pages.map(({number,missing,pathname})=>({number,missing,pathname,blob:allowed.get(pathname)}));
       try {
-        await put('manga/catalog/'+input.id+'.json',JSON.stringify({id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable}),
+        await put('manga/catalog/'+input.id+'.json',JSON.stringify({id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable,cover,format}),
           {access:'public',contentType:'application/json',allowOverwrite:input.replace===true,cacheControlMaxAge:60});
       } catch (cause) {
         if(input.replace!==true && await manifest(input.id))return error(res,409,'Bu manga ve bölüm zaten var.');

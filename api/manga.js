@@ -1,4 +1,4 @@
-import {put,list} from '@vercel/blob';
+import {put,list,del} from '@vercel/blob';
 import {createHash,randomBytes} from 'node:crypto';
 import {authorized,ready,sessionCookie,validLogin} from '../lib/session.js';
 
@@ -6,6 +6,7 @@ const idPattern=/^[a-f0-9]{32}$/;
 const imageTypes=new Set(['image/webp','image/png','image/jpeg','image/gif','image/avif']);
 const error=(res,status,message)=>res.status(status).json({error:message});
 const scope=id=>'manga/images/'+id+'/';
+const seriesKey=value=>value.trim().normalize().toLocaleLowerCase('tr');
 async function manifest(id) {
   const pathname='manga/catalog/'+id+'.json';
   const {blobs}=await list({prefix:pathname,limit:1});
@@ -60,6 +61,29 @@ export default async function handler(req,res) {
     }
     if(!authorized(req))return error(res,401,'Bu işlem için yönetici girişi yap.');
     const input=body(req);
+    if(route==='series/delete' || route==='series/cover') {
+      if(typeof input?.name!=='string'||!input.name.trim()||input.name.length>120)
+        return error(res,400,'Seri adı geçersiz.');
+      const chapters=(await catalog()).filter(chapter=>seriesKey(chapter.name)===seriesKey(input.name));
+      if(!chapters.length)return error(res,404,'Seri bulunamadı.');
+      if(route==='series/delete') {
+        for(let index=0;index<chapters.length;index+=100)
+          await del(chapters.slice(index,index+100).map(chapter=>'manga/catalog/'+chapter.id+'.json'));
+        return res.json({deleted:true});
+      }
+      if(!['image/png','image/jpeg','image/webp'].includes(input.type)||typeof input.data!=='string'||
+        input.data.length>4000000||!/^[A-Za-z0-9+/]+=*$/.test(input.data))
+        return error(res,400,'PNG, JPEG veya WebP kapak seç. Dosya en fazla 3 MB olabilir.');
+      const cover=await put('manga/covers/'+randomBytes(16).toString('hex')+'.'+input.type.split('/')[1],
+        Buffer.from(input.data,'base64'),{access:'public',contentType:input.type});
+      for(const {id} of chapters) {
+        const chapter=await manifest(id);
+        if(!chapter)continue;
+        await put('manga/catalog/'+id+'.json',JSON.stringify({...chapter,cover:cover.url}),
+          {access:'public',contentType:'application/json',allowOverwrite:true,cacheControlMaxAge:60});
+      }
+      return res.json({saved:true});
+    }
     if(route==='image') {
       if(typeof input?.id!=='string'||!idPattern.test(input.id)||!imageTypes.has(input.type)||
         typeof input.data!=='string'||input.data.length>4000000||!/^[A-Za-z0-9+/]+=*$/.test(input.data))

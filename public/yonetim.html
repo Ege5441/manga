@@ -12,7 +12,7 @@ body{background:#10111a}header{max-width:1120px}header strong{letter-spacing:-.0
 
 .pager{position:sticky;bottom:0;z-index:2;background:#191722;padding:12px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}.page-dots{display:flex;gap:4px;width:100%;overflow:auto}.page-dots button{min-width:35px;padding:5px;background:#343041;color:white}.page-dots button[aria-current=true]{background:#d6b5ff;color:#221432}.page-dots .unavailable{background:#833548}.reader-picture{max-height:80dvh;object-fit:contain;background:#191919}.reader-picture.long-page{max-height:none}.page-frame{touch-action:pan-y}
 header nav{display:flex;gap:8px;flex-wrap:wrap}.hero{background:linear-gradient(105deg,#24192e,#662441);display:flex;align-items:center;justify-content:space-between;gap:20px}.hero img{width:110px;height:150px;object-fit:cover;object-position:top}.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr));gap:14px}.catalog .card{width:100%;margin:0;padding:0;overflow:hidden}.cover{display:grid;place-items:center;aspect-ratio:3/4;background:linear-gradient(150deg,#39284f,#633049);overflow:hidden;font-size:2rem}.cover img{width:100%;height:100%;object-fit:cover;object-position:top}.card-copy{display:block;padding:12px;overflow-wrap:anywhere}#publish-area{position:sticky;top:0;z-index:4;background:#211a2c;padding:8px} #library-status{color:#ffb9c8}</style>
-<header><strong>Manga Atölyesi</strong><nav><button id="home-button">Siteye dön</button><button id="admin-panel" hidden>Yönetim paneli</button><button id="login-open">Yönetici girişi</button><button id="logout" hidden>Çıkış yap</button></nav></header>
+<header><strong>Manga Atölyesi</strong><nav><button id="home-button">Siteye dön</button><button id="series-admin" data-admin hidden>Serileri yönet</button><button id="admin-panel" hidden>Yönetim paneli</button><button id="login-open">Yönetici girişi</button><button id="logout" hidden>Çıkış yap</button></nav></header>
 <main><section class="hero" id="featured"></section><p id="library-status" role="status" hidden></p><div id="publish-area" hidden></div>
 <dialog id="login"><form id="login-form"><h2>Yönetici girişi</h2><label>Kullanıcı adı<input id="username" autocomplete="username" required></label><label>Şifre<input id="password" type="password" autocomplete="current-password" required></label><button>Giriş yap</button> <button type="button" id="login-cancel">İptal</button><p id="login-status" role="status"></p></form></dialog><form id="upload" hidden>
   <h2>Bölüm ekle</h2>
@@ -22,14 +22,18 @@ header nav{display:flex;gap:8px;flex-wrap:wrap}.hero{background:linear-gradient(
   </div>
   <label>Tür <select id="format"><option value="manga">Manga</option><option value="manhwa">Manhwa</option></select></label><label>Kapak görseli <input id="cover-file" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Bölüm arşivi (.mhtml) <input id="source" type="file" accept=".mhtml,.mht" disabled></label>
   <label>Bölüm bağlantısı <input id="chapter-url" type="url" placeholder="https://…" /></label><label><input id="auto" type="checkbox" checked> Otomatik Türkçe çeviriyi dene</label>
-  <button id="start" type="submit">Bölümü hazırla</button>
+  <label><input id="replace-chapter" type="checkbox"> Bu bölüm yayımlandıysa, önizlemeden sonra güncelle</label>
+<button id="start" type="submit">Bölümü hazırla</button> <button type="button" id="cancel-processing" hidden>İşlemi durdur</button>
   <p id="status" role="status"></p>
 </form>
 <button id="back" hidden>Geri</button>
 <h1 id="view-title">Manga kitaplığı</h1>
 <div class="toolbar" id="search-bar"><input id="search" placeholder="Manga ara" aria-label="Manga ara"></div><div id="reader"></div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js"></script>
+<script src="/manga-source.js"></script>
+<script src="/manga-ocr.js"></script>
+<script src="/manga-translate.js"></script>
+<script src="/ocr/tesseract.min.js"></script>
 <script>
 const nameInput=document.querySelector('#manga-name');
 const numberInput=document.querySelector('#chapter-number');
@@ -82,45 +86,6 @@ function unpackArchive(text) {
   }
   if (!html) throw new Error('MHTML içinde HTML sayfası bulunamadı.');
   return {html, base, images};
-}
-
-function getPages(html) {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  const all = [...template.content.querySelectorAll('img')];
-  const indexed = all.filter(img => /^\d+$/.test(img.getAttribute('data-page-index') || ''));
-  const labeled = all.filter(img => /^(page|sayfa)\s*\d+/i.test(img.getAttribute('alt') || ''));
-  const chapters = all.filter(img => img.closest('#chapter-reader, #chapter-images, .chapter-images, .reader-pages, .reading-content, #readerarea'));
-  if (indexed.length) return indexed.sort((a, b) => Number(a.dataset.pageIndex) - Number(b.dataset.pageIndex));
-  if (labeled.length) return labeled;
-  if (chapters.length) return chapters;
-  return all;
-}
-
-function basename(path) {
-  const name = path.split(/[?#]/)[0].split('/').at(-1);
-  try { return decodeURIComponent(name); } catch { return name; }
-}
-
-async function imageFor(img, archive, local) {
-  for (const key of ['data-src', 'data-original', 'data-lazy-src', 'src']) {
-    const path = img.getAttribute(key)?.trim();
-    if (!path) continue;
-    if (/^data:image\//i.test(path)) return (await fetch(path)).blob();
-    let absolute = path;
-    try { absolute = new URL(path, archive.base || undefined).href; } catch {}
-    const image = archive.images.get(path) || archive.images.get(absolute) || archive.images.get(absolute.split(/[?#]/)[0]);
-    if (image) return new Blob([decodePart(image.body, image.encoding)], {type: image.type});
-    const name = basename(path);
-    if (local.has(name)) return local.get(name);
-    if (/^https?:\/\//i.test(absolute)) {
-      try {
-        const response = await fetch('/api/source?kind=image&url='+encodeURIComponent(absolute), {signal: AbortSignal.timeout(15000)});
-        if (response.ok) return response.blob();
-      } catch {}
-    }
-  }
-  return null;
 }
 
 const script = [
@@ -253,86 +218,6 @@ whaaaat|Neeee?!
 i became the awakener who returned to earth in record time|…Dünya’ya en kısa sürede dönen Uyanan oldum.`
 ];
 
-const normalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-function similarity(a, b) {
-  if (a === b) return 1;
-  if (Math.abs(a.length - b.length) > Math.max(a.length, b.length) * .30) return 0;
-  let previous = Array.from({length:b.length+1}, (_, i) => i);
-  for (let i=1; i<=a.length; i++) {
-    const row = [i];
-    for (let j=1; j<=b.length; j++) row[j] = Math.min(row[j-1]+1, previous[j]+1, previous[j-1]+(a[i-1]!==b[j-1]));
-    previous = row;
-  }
-  return 1 - previous[b.length] / Math.max(a.length,b.length,1);
-}
-
-async function readWords(worker, canvas) {
-  const slice = document.createElement('canvas');
-  slice.width = canvas.width;
-  const height = 1450;
-  const words = [];
-  for (let top=0; top<canvas.height; top+=height) {
-    const from = Math.max(0, top-220);
-    slice.height = Math.min(canvas.height-from, height+top-from+220);
-    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
-    const {data} = await worker.recognize(slice, {}, {blocks:true,text:false});
-    for (const block of data.blocks || []) for (const paragraph of block.paragraphs) for (const line of paragraph.lines) {
-      const middle = from+(line.bbox.y0+line.bbox.y1)/2;
-      if (middle<top || middle>=top+height) continue;
-      const row = line.words.filter(word => normalize(word.text));
-      if (row.length) words.push({y:middle, words:row.map(word=>({...word.bbox,y0:word.bbox.y0+from,y1:word.bbox.y1+from,text:normalize(word.text)}))});
-    }
-  }
-  return words.sort((a,b)=>a.y-b.y).flatMap(row=>row.words);
-}
-
-function matchWords(words, needle, start, used) {
-  const target = normalize(needle);
-  const cutoff = target.length < 9 ? 1 : .72;
-  let best = null;
-  for (let i=start;i<words.length;i++) {
-    let candidate = '';
-    for (let j=i;j<words.length;j++) {
-      if (used.has(j)) break;
-      if (words[j].y1-words[i].y0>510) break;
-      candidate += words[j].text;
-      if (candidate.length>target.length*1.27) break;
-      const score = similarity(candidate,target);
-      if (score>=cutoff && (!best || score>best.score)) {
-        best={start:i,end:j+1,score};
-        if (score===1) return best;
-      }
-    }
-  }
-  return best;
-}
-
-function letter(canvas, entries, words) {
-  const ctx = canvas.getContext('2d');
-  let cursor = 0;
-  const used = new Set();
-  const placements = [];
-  const missing = [];
-  for (const entry of entries) {
-    const [en,tr] = entry.split('|');
-    let match = matchWords(words,en,cursor,used);
-    if (!match && cursor) match = matchWords(words,en,0,used);
-    if (!match) {missing.push(tr); continue;}
-    const group = words.slice(match.start,match.end);
-    cursor = Math.max(cursor,match.end);
-    for(let k=match.start;k<match.end;k++) used.add(k);
-    const box = {
-      x:Math.max(0,Math.min(...group.map(w=>w.x0))-3),
-      y:Math.max(0,Math.min(...group.map(w=>w.y0))-3),
-      right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
-      bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
-    };
-    const fit=balloonBox(canvas,box);
-    if(fit)placements.push({box,tr,fit});else missing.push(tr);
-  }
-  return missing.concat(paintText(canvas,placements));
-}
-
 function balloonBox(canvas,box){
  const ctx=canvas.getContext('2d');
  const w=box.right-box.x,h=box.bottom-box.y;
@@ -367,6 +252,19 @@ function balloonBox(canvas,box){
  let left=0,right=width-1;
  for(let row=top;row<bottom;row++){left=Math.max(left,min[row]);right=Math.min(right,max[row]);}
  return {x:x+left+4,right:x+right-3,y:y+top+3,bottom:y+bottom-3};
+}
+function uniformBackground(canvas,box) {
+  const ctx=canvas.getContext('2d');
+  if(box.x<3||box.y<3||box.right+3>=canvas.width||box.bottom+3>=canvas.height)return false;
+  const samples=[];
+  for(const fraction of [.08,.24,.5,.76,.92]){
+    const x=Math.round(box.x+(box.right-box.x)*fraction);
+    const y=Math.round(box.y+(box.bottom-box.y)*fraction);
+    for(const [column,row] of [[x,box.y-3],[x,box.bottom+3],[box.x-3,y],[box.right+3,y]])
+      samples.push(ctx.getImageData(column,row,1,1).data);
+  }
+  const middle=[0,1,2].map(channel=>samples.map(color=>color[channel]).sort((a,b)=>a-b)[samples.length>>1]);
+  return samples.filter(color=>middle.every((value,i)=>Math.abs(value-color[i])<38)).length>=17;
 }
 function paintText(canvas,placements) {
   const ctx=canvas.getContext("2d");
@@ -481,6 +379,7 @@ function setAdmin(value){
  $('logout').hidden=!value;
  document.querySelectorAll('[data-admin]').forEach(el=>{el.hidden=!value;});
 }
+$('series-admin').onclick=()=>reloadCatalog();
 $('home-button').onclick=()=>location.assign('/');
 $('admin-panel').onclick=()=>{
  clear();
@@ -565,6 +464,40 @@ function showSeries(key) {
   $('back').hidden = false;
   $('back').onclick = home;
   $('view-title').textContent = group[0].name;
+  const tools=item('div','',$('reader'));
+  tools.className='tools';
+  tools.dataset.admin='';
+  tools.hidden=!admin;
+  const coverInput=item('input','',tools);
+  coverInput.type='file';
+  coverInput.accept='image/png,image/jpeg,image/webp';
+  coverInput.setAttribute('aria-label','Yeni kapak görseli');
+  const change=item('button','Kapağı değiştir',tools);
+  const remove=item('button','Seriyi sil',tools);
+  const feedback=item('p','',tools);
+  feedback.setAttribute('role','status');
+  async function mutate(route,payload) {
+    change.disabled=remove.disabled=true;
+    try {
+      await api('/api/series/'+route,'POST',{name:group[0].name,...payload});
+      await reloadCatalog();
+      $('library-status').hidden=false;
+      $('library-status').textContent=route==='delete'?'Seri katalogdan kaldırıldı.':'Kapak güncellendi.';
+    } catch(error) {feedback.textContent=error.message;}
+    finally {change.disabled=remove.disabled=false;}
+  }
+  change.onclick=async()=>{
+    const file=coverInput.files[0];
+    if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>3000000){
+      feedback.textContent='En fazla 3 MB boyutunda PNG, JPEG veya WebP kapak seç.';
+      return;
+    }
+    try {await mutate('cover',{type:file.type,data:(await dataURL(file)).split(',')[1]});}
+    catch(error){feedback.textContent=error.message;}
+  };
+  remove.onclick=()=>{
+    if(confirm(group[0].name+' serisi ve '+group.length+' bölümü katalogdan kaldırılsın mı?'))mutate('delete',{});
+  };
   for (const chapter of group) {
     const entry = item('button','Bölüm '+chapter.number,$('reader'));
     entry.className='card';
@@ -598,12 +531,20 @@ function showChapter(chapter) {
     const save=item('a','Sayfayı indir',bar);
     const extension={'image/webp':'webp','image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/avif':'avif'}[page.blob.type] || (page.pathname?.split('.').at(-1)||'img');
     save.href=url;save.download='sayfa-'+page.number+'.'+extension;
-    if (page.missing.length) item('small',page.missing.join(' / '),section).className='unmatched';
+    if (page.missing.length) {
+      const notes=item('details','',section);notes.className='unmatched';
+      item('summary','İncelenecek metinler ('+page.missing.length+')',notes);
+      for(const text of page.missing)item('p',text,notes);
+    }
     edit.onclick=()=>editBalloon(chapter,index,image,section,edit,barLabel);
   }
   const numbers=[...new Set([...frames.keys(),...chapter.unavailable])].sort((a,b)=>a-b);
   if(chapter.format==="manhwa") {
-    for(const number of numbers)if(!frames.has(number))item("p","Sayfa "+number+" eksik",$("reader"));
+    for(const number of numbers) {
+      const frame=frames.get(number);
+      if(frame)$('reader').append(frame);
+      else item('p','Sayfa '+number+' eksik'+(chapter.sourceErrors?.[number]?' · '+chapter.sourceErrors[number]:''),$('reader'));
+    }
     return;
   }
   const missing=item('p','',$('reader'));
@@ -622,7 +563,7 @@ function showChapter(chapter) {
     for(const [key,button] of dotsByNumber)button.setAttribute('aria-current',String(key===number));
     count.textContent=(index+1)+' / '+numbers.length;
     missing.hidden=frames.has(number);
-    missing.textContent='Sayfa '+number+' kaynakta yüklenemedi.';
+    missing.textContent='Sayfa '+number+' kaynakta yüklenemedi.'+(chapter.sourceErrors?.[number]?' '+chapter.sourceErrors[number]:'');
     prev.disabled=index===0;next.disabled=index===numbers.length-1;
   }
   for(const [index,number] of numbers.entries()){
@@ -647,7 +588,7 @@ function showChapter(chapter) {
   go(0);
 }
 
-async function editBalloon(chapter,index,image,section,edit) {
+async function editBalloon(chapter,index,image,section,edit,barLabel) {
   if (edit.disabled) return;
   edit.disabled=true;
   const page=chapter.pages[index];
@@ -662,10 +603,15 @@ async function editBalloon(chapter,index,image,section,edit) {
     panel.className='edit-panel';
     const select=item('select','',panel);
     item('option','Elle yaz',select).value='';
-    for(const missing of page.missing) item('option',missing,select).value=missing;
+    for(const [index,missing] of page.missing.entries()) item('option',missing,select).value=String(index);
     const field=item('textarea','',panel);
     field.placeholder='Türkçe metin';
-    select.onchange=()=>{field.value=select.value;};
+    select.onchange=()=>{
+      const issue=select.value===''?null:page.review?.[Number(select.value)];
+      field.value=issue?.tr||'';
+      box=issue?.box;
+      panel.lastElementChild.textContent=box?'Metin alanı seçildi. Türkçe metni kontrol edip kaydet.':'Görselde çevrilecek yazının etrafına bir dikdörtgen çiz.';
+    };
     const apply=item('button','Balona yaz ve kaydet',panel);
     const cancel=item('button','İptal',panel);
     item('p','Görselde İngilizce yazının etrafına bir dikdörtgen çiz.',panel);
@@ -696,7 +642,7 @@ async function editBalloon(chapter,index,image,section,edit) {
       if(paintText(canvas,[{box,tr:field.value.trim()}]).length){panel.lastElementChild.textContent='Metin seçili alana sığmadı. Daha geniş bir alan seç.';apply.disabled=false;return;}
       try {
         const blob=await encode(canvas);
-        const pages=chapter.pages.map((old,i)=>i!==index?old:{...old,blob,missing:old.missing.filter(text=>text!==select.value)});
+        const pages=chapter.pages.map((old,i)=>i!==index?old:{...old,blob,missing:old.missing.filter((_,i)=>select.value===''||i!==Number(select.value)),review:old.review?.filter((_,i)=>select.value===''||i!==Number(select.value))});
         const updated={...chapter,pages,replace:true};
         if(chapter.pages.some(page=>typeof page.blob!=='string')){
           chapter.pages=pages;
@@ -735,12 +681,14 @@ function prototypeSimilarity(a, b) {
   return 1 - previous[b.length] / Math.max(a.length,b.length,1);
 }
 
-async function prototypeReadWords(worker, canvas) {
+async function prototypeReadWords(worker, canvas, signal) {
+  await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});
   const slice = document.createElement('canvas');
   slice.width = canvas.width;
   const height = 1450;
   const words = [];
   for (let top=0; top<canvas.height; top+=height) {
+    signal.throwIfAborted();
     const from = Math.max(0, top-100);
     slice.height = Math.min(canvas.height-from, height+top-from+100);
     slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
@@ -832,182 +780,162 @@ function prototypeLetter(canvas, entries, words) {
 }
 
 
+const preparedPages='78a4b1 7aca6b 7353ee f58c38 45db54 35e3f7 17ae2e a86acd cb564a f82709 7b0c29 f29438'.split(' ');
+function preparedPage(urls) {
+  for(const url of urls) {
+    const key=url.match(/\/my-avatars-path-to-greatness\/1\/([a-f\d]{6})\.webp(?:[?#]|$)/i)?.[1];
+    if(key)return key;
+  }
+  return '';
+}
+
+async function processPage(worker,bitmap,entries,translation,format,signal) {
+  const canvas=document.createElement('canvas');
+  canvas.width=bitmap.width;canvas.height=bitmap.height;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  try {
+    ctx.drawImage(bitmap,0,0);
+    if(entries.length){
+      const words=await prototypeReadWords(worker,canvas,signal);
+      const missing=prototypeLetter(canvas,entries,words);
+      return {rendered:missing.length<entries.length?await encode(canvas):null,review:missing.map(tr=>({tr,text:''}))};
+    }
+    const scanned=await MangaOCR.scan(worker,canvas,window.Tesseract.PSM,signal,{rightToLeft:format==='manga'});
+    const translated=await MangaTranslate.translate(scanned.groups,translation);
+    const review=[...scanned.review];
+    const planned=[];
+    for(const entry of translated){
+      const fit=entry.region?balloonBox(canvas,entry.box):null;
+      const edit={...entry,fit};
+      if(entry.tr && (fit||uniformBackground(canvas,entry.box)) &&
+        !planned.some(other=>MangaOCR.intersection(other.fit||other.box,fit||entry.box)>0))planned.push(edit);
+      else review.push(edit);
+    }
+    let changed=0;
+    for(const edit of planned){
+      if(paintText(canvas,[edit]).length)review.push(edit);
+      else changed++;
+    }
+    return {rendered:changed?await encode(canvas):null,review};
+  } finally {canvas.width=canvas.height=0;}
+}
+
 async function createChapter(event) {
   event.preventDefault();
-  if(!admin)return;
-  const name=$('manga-name').value.trim(), number=String(Number($('chapter-number').value));
-  const file=$('source').files[0], address=$('chapter-url').value.trim();
-  if((!file && !address) || !name || !Number.isFinite(Number(number)) || Number(number)<=0) return;
-  const translationTask=$('auto').checked && typeof window.Translator?.create==='function'
-    ? window.Translator.create({sourceLanguage:'en',targetLanguage:'tr'}).catch(()=>null) : Promise.resolve(null);
-  const coverFile=$('cover-file').files[0], format=$('format').value;
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([seriesKey(name),number]))); const id=Array.from(new Uint8Array(digest).slice(0,16),byte=>byte.toString(16).padStart(2,"0")).join("");
-  if(chapters.some(chapter=>chapter.id===id)){$('status').textContent='Bu manga ve bölüm zaten var.';(await translationTask)?.destroy();return;}
-  const submit=$('start'), status=$('status');
+  const submit=$('start'),status=$('status'),cancel=$('cancel-processing');
+  if(!admin||submit.disabled)return;
+  const name=$('manga-name').value.trim(),number=String(Number($('chapter-number').value));
+  const file=$('source').files[0],address=$('chapter-url').value.trim();
+  if((!file&&!address)||(file&&address)){
+    status.textContent='Bölüm bağlantısı gir veya bir MHTML dosyası seç.';
+    return;
+  }
+  if(!name||!Number.isFinite(Number(number))||Number(number)<=0)return;
+  const coverFile=$('cover-file').files[0],format=$('format').value;
+  const auto=$('auto').checked,replace=$('replace-chapter').checked;
+  const controller=new AbortController();
+  const {signal}=controller;
+  cancel.onclick=()=>{controller.abort();status.textContent='İşlem durduruluyor…';};
+  cancel.hidden=false;
   submit.disabled=true;
-  let worker,translator;
-  const pages=[], unavailable=[];
-  try {
+  const browserTask=auto && typeof window.Translator?.create==='function'
+    ? window.Translator.create({sourceLanguage:'en',targetLanguage:'tr',signal}).catch(()=>null)
+    : Promise.resolve(null);
+  let worker;
+  const pages=[],unavailable=[],sourceErrors={};
+  try{
+    status.textContent='Bölüm kaynağı hazırlanıyor…';
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([seriesKey(name),number])));
+    const id=Array.from(new Uint8Array(digest).slice(0,16),byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(chapters.some(chapter=>chapter.id===id)&&!replace)throw Error('Bu bölüm zaten yayımlandı. Güncellemek için formdaki seçeneği işaretle.');
     let archive;
-    if(address) {
+    if(address){
       const url=new URL(address);
-      if(url.protocol!=='https:') throw Error('HTTPS bölüm bağlantısı gir.');
-      status.textContent='Bölüm bağlantısı açılıyor…';
-      const response=await fetch('/api/source?kind=html&url='+encodeURIComponent(url.href),{signal:AbortSignal.timeout(15000)});
-      if(!response.ok) throw Error((await response.json().catch(()=>null))?.error || 'Kaynak isteği başarısız · '+response.status);
+      if(url.protocol!=='https:')throw Error('HTTPS bölüm bağlantısı gir.');
+      const response=await MangaSource.fetchSource('html',url.href,signal);
       archive={html:await response.text(),base:response.headers.get('X-Source-URL')||url.href,images:new Map()};
-    } else archive=unpackArchive(await file.text());
-    const candidates=getPages(archive.html);
-    const known=candidates.some(img=>(img.getAttribute('src')||'').includes('/my-avatars-path-to-greatness/1/78a4b1.webp'));
-    const ordered=candidates.filter(img=>!(known && (img.getAttribute('src')||'').includes('/e02119.webp')));
-    if(!ordered.length) throw Error('Arşivde manga sayfası bulunamadı.');
-    if($('auto').checked) {
-      if(!known)status.textContent='Türkçe çeviri modeli hazırlanıyor…';
-      translator=await translationTask;
-      if(!known&&!translator)status.textContent='Tarayıcı çeviri modeli açılamadı. OCR metni düzenleme için saklanacak.';
-      try {
-        status.textContent='Metin tanıma hazırlanıyor…';
-        worker=await window.Tesseract.createWorker('eng');
-        await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});
-      } catch {if(worker) await worker.terminate().catch(()=>{});worker=null;}
-    }
-    for(const [index,img] of ordered.entries()) {
-      const pageNumber=index+1;
-      status.textContent=pageNumber+' / '+ordered.length+' sayfa işleniyor…';
-      const original=await imageFor(img,archive,new Map()).catch(()=>null);
-      if(!original){unavailable.push(pageNumber);continue;}
-      const entries=known?(script[index]?.split('\n')||[]):[];
-      const page={number:pageNumber,blob:original,missing:entries.map(entry=>entry.split('|')[1])};
-      if(worker) {
-        let canvas;
-        try {
-          const bitmap=await createImageBitmap(original);
-          canvas=document.createElement('canvas');
-          canvas.width=bitmap.width;canvas.height=bitmap.height;
-          canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
-          if(entries.length) {
-            const words=await prototypeReadWords(worker,canvas);
-            const missing=prototypeLetter(canvas,entries,words);
-            if(missing.length<entries.length) page.blob=await encode(canvas);
-            page.missing=missing;
-          } else {
-            const groups=await readGroups(worker,canvas);
-            const placements=[];
-            const balloons=groupBalloonText(canvas,groups);
-            const translated=translator?await translateDialogue(translator,balloons):balloons;
-            for(const {text,box,fit,tr} of translated) {
-              if(tr)placements.push({box,tr,fit});
-              else page.missing.push(tr||text);
-            }
-            if(placements.length){page.missing.push(...paintText(canvas,placements));page.blob=await encode(canvas); }
-          }
-        } catch {page.missing.push('Bu sayfada metin tanıma veya çeviri tamamlanamadı.');}
-        finally {if(canvas)canvas.width=canvas.height=0;}
+    }else archive=unpackArchive(await file.text());
+    const ordered=MangaSource.pageList(archive.html,archive.base).filter(page=>preparedPage(page.urls)!=='e02119');
+    if(!ordered.length)throw Error('Bölüm görselleri HTML içinde bulunamadı. Sayfayı tarayıcıda tamamen yükleyip MHTML olarak kaydedebilirsin.');
+    const needsTranslator=ordered.some(page=>!preparedPages.includes(preparedPage(page.urls)));
+    let translatorStatus='',providerError='';
+    const translation={signal,onError:error=>{providerError=error.message;}};
+    if(auto){
+      status.textContent='Metin tanıma hazırlanıyor…';
+      const serverTask=needsTranslator?MangaTranslate.serverAvailable(signal).catch(()=>false):false;
+      try {worker=await window.Tesseract.createWorker('eng',1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr'});}
+      catch {translatorStatus='OCR açılamadı. Görseller çevirisiz hazırlandı.';}
+      if(worker&&needsTranslator){
+        translation.server=await serverTask;
+        if(!translation.server){
+          status.textContent='Tarayıcının çeviri modeli bekleniyor…';
+          translation.browser=await browserTask;
+        }
+        if(!translation.server&&!translation.browser)translatorStatus='Çeviri motoru açılamadı. OCR metni inceleme için listelendi.';
       }
+    }
+    for(const [index,source] of ordered.entries()){
+      signal.throwIfAborted();
+      const number=source.number;
+      status.textContent='Sayfa '+(index+1)+' / '+ordered.length+' · Görsel hazırlanıyor…';
+      let picture;
+      try {picture=await MangaSource.loadPicture(source,archive,decodePart,signal);}
+      catch(error){
+        signal.throwIfAborted();
+        if(error.sessionExpired)throw error;
+        unavailable.push(number);sourceErrors[number]=error.message;
+        continue;
+      }
+      const page={number,blob:picture.blob,missing:[],review:[]};
+      try{
+        if(worker){
+          status.textContent='Sayfa '+(index+1)+' / '+ordered.length+' · OCR ve çeviri…';
+          const prepared=preparedPages.indexOf(preparedPage(source.urls));
+          const entries=prepared>=0?script[prepared].split('\n'):[];
+          const result=await processPage(worker,picture.bitmap,entries,translation,format,signal);
+          if(result.rendered)page.blob=result.rendered;
+          page.review=result.review;
+          if(!result.rendered&&!page.review.length)page.review.push({text:'Bu sayfada okunabilir metin bulunamadı.'});
+        }
+      }catch(error){
+        signal.throwIfAborted();
+        page.review.push({text:'Metin işlenemedi: '+error.message});
+      }finally {picture.bitmap.close();}
+      page.missing=page.review.map(({tr,text})=>tr&&text?tr+' · '+text:tr||text||'Okunamayan metin bölgesi');
       pages.push(page);
     }
-    if(!pages.length) throw Error('Arşivde açılabilir görsel bulunamadı. Görselleri içeren MHTML yükle.');
-    const chapter={id,name,number,pages,unavailable,format,coverFile};
+    if(!pages.length)throw Error('Hiçbir sayfa açılamadı. '+(Object.values(sourceErrors)[0]||''));
+    const chapter={id,name,number,pages,unavailable,sourceErrors,format,coverFile,...(replace?{replace:true}:{})};
     showChapter(chapter);
-    $('publish-area').hidden=false;const publish=item('button','Bölümü yayımla',$('publish-area'));item('span','  Taslak · yalnızca bu ekranda görünür',$('publish-area'));
-    publish.dataset.publish='yes';
-    status.textContent=pages.length+' / '+ordered.length+' sayfa hazır. '+($('auto').checked&&!known&&!translator?'Çeviri modeli açılamadı. ':'')+'Önizlemeyi kontrol et.';
+    const area=$('publish-area');
+    area.hidden=false;
+    const publish=item('button',replace?'Bölümü güncelle':'Bölümü yayımla',area);
+    const note=item('span','',area);
+    const reviewCount=()=>chapter.pages.reduce((sum,page)=>sum+page.missing.length,0);
+    note.textContent=' '+pages.length+'/'+ordered.length+' sayfa hazır · '+reviewCount()+' metin inceleme bekliyor. '+(translatorStatus||providerError);
+    status.textContent='Önizlemeyi kontrol et.';
     publish.onclick=async()=>{
+      if((unavailable.length||reviewCount()||translatorStatus)&&!confirm('Bölümde eksik sayfa veya incelenmemiş çeviri olabilir. Bu haliyle yayımlansın mı?'))return;
       publish.disabled=true;
+      note.textContent=' Sayfalar kaydediliyor…';
       try{
         await database('readwrite',store=>store.put(chapter));
-        const area=$('publish-area');
         area.replaceChildren();
         item('span','Bölüm kaydedildi. ',area);
         const link=item('a','Bölümü aç',area);
-        link.href='/'+encodeURIComponent(name.trim().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')||'seri')+'.html?bolum='+encodeURIComponent(id);
-        status.textContent='Bölüm sunucuya kaydedildi.';
-
-      }catch(error){status.textContent=error.message;publish.disabled=false;}
+        link.href='/'+encodeURIComponent(name.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')||'seri')+'.html?bolum='+encodeURIComponent(id);
+      }catch(error){note.textContent=' '+error.message;publish.disabled=false;}
     };
-  } catch(error) {status.textContent=error.message || 'Bölüm oluşturulamadı.';}
+  }catch(error){status.textContent=signal.aborted?'İşlem durduruldu.':error.message||'Bölüm hazırlanamadı.';}
   finally {
     if(worker)await worker.terminate().catch(()=>{});
-    (translator||await translationTask)?.destroy();
+    controller.abort();
+    (await browserTask)?.destroy();
     submit.disabled=false;
+    cancel.hidden=true;
   }
-}
-function groupBalloonText(canvas,groups) {
-  const result=[];
-  for(const group of groups.sort((a,b)=>a.box.y-b.box.y||b.box.x-a.box.x)) {
-    const fit=balloonBox(canvas,group.box);
-    const previous=result.at(-1);
-    if(previous) {
-      const box={x:Math.min(previous.box.x,group.box.x),y:Math.min(previous.box.y,group.box.y),
-        right:Math.max(previous.box.right,group.box.right),bottom:Math.max(previous.box.bottom,group.box.bottom)};
-      const combined=balloonBox(canvas,box);
-      const a=previous.box,b=group.box;
-      const gap=b.y-a.bottom;
-      const overlap=Math.min(a.right,b.right)-Math.max(a.x,b.x);
-      const lineHeight=Math.min(a.bottom-a.y,b.bottom-b.y);
-      const sameBlock=gap>=-3 && gap<=lineHeight*.85 &&
-        overlap>=Math.min(a.right-a.x,b.right-b.x)*.65 &&
-        Math.abs(a.x+a.right-b.x-b.right)<=Math.max(a.right-a.x,b.right-b.x)*.55;
-      if(sameBlock && (combined || (!fit && !previous.fit))) {
-        previous.box=box;
-        previous.fit=combined;
-        previous.text+=' '+group.text;
-        continue;
-      }
-    }
-    result.push({...group,fit});
-  }
-  return result;
 }
 
-async function translateDialogue(translator,balloons) {
-  const result=[];
-  for(let start=0;start<balloons.length;start+=5) {
-    const batch=balloons.slice(start,start+5);
-    const input=batch.map(({text},i)=>'⟦'+(i+1)+'⟧ '+text).join('\n');
-    let matches=[];
-    try {
-      const output=await translator.translate(input);
-      matches=[...output.matchAll(/⟦\s*(\d+)\s*⟧\s*([\s\S]*?)(?=⟦|$)/g)];
-    } catch {}
-    const mapped=matches.length===batch.length && matches.every((match,i)=>Number(match[1])===i+1 && match[2].trim());
-    for(const [index,balloon] of batch.entries()) {
-      let tr=mapped?matches[index][2].trim():'';
-      if(!mapped) {
-        try {tr=(await translator.translate(balloon.text)).trim();} catch {}
-      }
-      if(tr.toLocaleLowerCase('tr')===balloon.text.toLocaleLowerCase('tr'))tr='';
-      result.push({...balloon,tr});
-    }
-  }
-  return result;
-}
-
-async function readGroups(worker,canvas) {
-  const slice=document.createElement('canvas');
-  slice.width=canvas.width;
-  const groups=[];
-  for(let top=0;top<canvas.height;top+=1450){
-    const from=Math.max(0,top-240);
-    slice.height=Math.min(canvas.height-from,top-from+1690);
-    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
-    const options={blocks:true,text:false};
-    let {data}=await worker.recognize(slice,{},options);
-    if(!data.blocks?.length) {
-      await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.AUTO});
-      try {({data}=await worker.recognize(slice,{},options));}
-      finally {await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});}
-    }
-    for(const block of data.blocks || []) for(const paragraph of block.paragraphs){
-      const {x0,x1,y0,y1}=paragraph.bbox;
-      const mid=from+(y0+y1)/2;
-      const text=paragraph.text.replace(/([a-z])-\s*\r?\n\s*([a-z])/gi,'$1$2').replace(/\s+/g,' ').trim();
-      if(mid<top || mid>=top+1450 || !/\p{L}/u.test(text)) continue;
-      groups.push({text,box:{x:Math.max(0,x0-3),right:Math.min(canvas.width,x1+3),y:Math.max(0,from+y0-3),bottom:Math.min(canvas.height,from+y1+3)}});
-    }
-  }
-  return groups;
-}
 $('upload').onsubmit=createChapter;
 reloadCatalog();
 

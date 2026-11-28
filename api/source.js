@@ -36,7 +36,10 @@ async function load(address,kind,signal) {
         }
         if(response.statusCode!==200) {
           response.destroy();
-          return reject(Error('Kaynak HTTP '+response.statusCode+' yanıtını verdi.'));
+          const error=Error('Kaynak HTTP '+response.statusCode+' yanıtını verdi.'+
+            ([401,403].includes(response.statusCode)?' Bölümü tarayıcıda açıp MHTML olarak kaydedebilirsin.':''));
+          error.sourceStatus=response.statusCode;
+          return reject(error);
         }
         const type=(response.headers['content-type']||'').split(';')[0].trim().toLowerCase();
         const accepted=kind==='html'?['text/html','application/xhtml+xml']:['image/png','image/jpeg','image/webp','image/gif','image/avif'];
@@ -80,6 +83,6 @@ export default async function handler(req,res) {
     const message=error.code==='ENOTFOUND'?'Kaynak alan adı bulunamadı.':
       error.name==='AbortError'?'Kaynak zamanında yanıt vermedi.':
       error.code?'Kaynak sunucusuna bağlanılamadı.':error.message;
-    return res.status(502).json({error:message});
+    return res.status(502).json({error:message,sourceStatus:error.sourceStatus});
   }
 }

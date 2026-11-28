@@ -5,3 +5,9 @@
 3. Projenin **Storage** bölümünde **Public Blob** oluştur ve projeye bağla. `BLOB_READ_WRITE_TOKEN` ortam değişkeni bağlanır.
 4. Vercel ayarlarında MANGA_ADMIN_PASSWORD ve en az 32 karakterlik ayrı, rastgele MANGA_SESSION_SECRET değerini ekle. Kullanıcı adı Sakarya. MANGA_ADMIN_USERNAME ile değiştirebilirsin.
 5. Deploy et. Okuyucu herkese açık, bölüm hazırlama ve düzenleme yöneticiye açık.
+
+## Türkçe çeviri
+
+Varsayılan çeviri, destekleyen tarayıcının İngilizce–Türkçe modelini kullanır. Tarayıcıdan bağımsız çeviri için Vercel'e isteğe bağlı `MANGA_OPENAI_API_KEY` Secret değişkenini ekleyip yeniden deploy et. Bu ayar etkin olduğunda tespit edilen diyalog metni OpenAI API'sine gönderilir. API kullanımı ayrı ücretlendirilebilir. İsteğe bağlı `MANGA_OPENAI_MODEL` ayarı verilmezse `gpt-4.1-mini` kullanılır.
+
+Bölüm bağlantısı ve MHTML aynı sayfa hazırlama akışını kullanır. URL'den içe aktarma, görsellerin kaynak HTML'de bulunmasına ve kaynak sunucunun istekleri kabul etmesine bağlıdır. Kaynak erişim vermiyorsa veya görselleri yalnızca JavaScript çalıştıktan sonra üretiyorsa MHTML ile içe aktar.

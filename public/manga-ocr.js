@@ -48,7 +48,13 @@
         if(Math.max(data[p],data[p+1],data[p+2])<165)ink++;
       }
       if(ink<Math.max(4,w*h*.008))continue;
-      rectangles.push({x:left,y:top,right:right+1,bottom:bottom+1});
+      const dx=Math.round(w*.025),dy=Math.round(h*.025);
+      const corners=[[left+dx,top+dy],[right-dx,top+dy],[left+dx,bottom-dy],[right-dx,bottom-dy]];
+      const rectangular=fill>.84&&corners.every(([x,y])=>{
+        const p=(y*width+x)*4;
+        return Math.min(data[p],data[p+1],data[p+2])>=226;
+      });
+      rectangles.push({x:left,y:top,right:right+1,bottom:bottom+1,kind:rectangular?'text':'balloon'});
     }
     return rectangles.sort((a,b)=>area(b)-area(a)).slice(0,12);
   }
@@ -87,6 +93,11 @@
     return result;
   }
 
+  function readingOrder(a,b,rightToLeft) {
+    const sameLine=Math.abs(a.box.y-b.box.y)<Math.min(24,(a.box.bottom-a.box.y)/2,(b.box.bottom-b.box.y)/2);
+    return sameLine?(rightToLeft?b.box.x-a.box.x:a.box.x-b.box.x):a.box.y-b.box.y;
+  }
+
   async function scan(worker,canvas,psm,signal,{rightToLeft=false}={}) {
     const slice=document.createElement('canvas'),scaled=document.createElement('canvas'),crop=document.createElement('canvas');
     const results=[],review=[];
@@ -111,7 +122,7 @@
       const small=scaled.getContext('2d',{willReadFrequently:true});
       small.drawImage(slice,0,0,scaled.width,scaled.height);
       const regions=lightRegions(small.getImageData(0,0,scaled.width,scaled.height).data,scaled.width,scaled.height)
-        .map(b=>({x:Math.floor(b.x/ratio),y:from+Math.floor(b.y/ratio),right:Math.min(W,Math.ceil(b.right/ratio)),bottom:Math.min(H,from+Math.ceil(b.bottom/ratio))}))
+        .map(b=>({x:Math.floor(b.x/ratio),y:from+Math.floor(b.y/ratio),right:Math.min(W,Math.ceil(b.right/ratio)),bottom:Math.min(H,from+Math.ceil(b.bottom/ratio)),kind:b.kind}))
         .filter(belongs);
       const blocks=paragraphs(await recognize(slice,psm.SPARSE_TEXT),{x:0,y:from},1,W,H)
         .filter(group=>belongs(group.box));
@@ -146,7 +157,7 @@
         if(candidate && reliable(candidate.text,candidate.confidence,true) && !covered(candidate.box)){
           results.push({...candidate,region});
         } else if(combined || candidate) {
-          review.push({box:(candidate||combined).box,text:(candidate||combined).text});
+          review.push({box:(candidate||combined).box,text:(candidate||combined).text,region});
         }
       }
       for(const group of blocks) {
@@ -157,11 +168,8 @@
       }
     }
     for(const surface of [slice,scaled,crop])surface.width=surface.height=0;
-    results.sort((a,b)=>{
-      const line=Math.abs(a.box.y-b.box.y)<Math.min(24,(a.box.bottom-a.box.y)/2,(b.box.bottom-b.box.y)/2);
-      return line?(rightToLeft?b.box.x-a.box.x:a.box.x-b.box.x):a.box.y-b.box.y;
-    });
+    results.sort((a,b)=>readingOrder(a,b,rightToLeft));
     return {groups:joinNearby(results),review:review.filter(group=>!results.some(g=>intersection(g.box,group.box)/Math.min(area(g.box),area(group.box))>.65))};
   }
-  globalThis.MangaOCR={scan,lightRegions,reliable,intersection,area};
+  globalThis.MangaOCR={scan,lightRegions,reliable,intersection,area,readingOrder};
 })();

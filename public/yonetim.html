@@ -348,6 +348,7 @@ async function database(_mode,action) {
 async function uploadPage(page){
  if(typeof page.blob==='string' && page.pathname){return page;}
  let img=page.blob;
+ let review=page.review;
  if(img.size>2900000){
   const bitmap=await createImageBitmap(img);
   const canvas=document.createElement('canvas');
@@ -358,12 +359,18 @@ async function uploadPage(page){
     img=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel sıkıştırılamadı.')),'image/webp',.85));
     if(img.size<=2900000)break;
    }
+   const sx=canvas.width/bitmap.width,sy=canvas.height/bitmap.height;
+   review=review?.map(entry=>{
+    if(!entry.box)return entry;
+    const {x,y,right,bottom}=entry.box;
+    return {...entry,box:{x:Math.floor(x*sx),y:Math.floor(y*sy),right:Math.ceil(right*sx),bottom:Math.ceil(bottom*sy)}};
+   });
   }finally{bitmap.close();canvas.width=canvas.height=0;}
  }
  if(img.size>2900000)throw Error('Sayfa '+page.number+' çok büyük.');
  $('status').textContent='Sayfa '+page.number+' yükleniyor…';
  const {pathname}=await api('/api/image','POST',{id:chapter.id,type:img.type,data:(await dataURL(img)).split(',')[1]});
- return {number:page.number,missing:page.missing,pathname};
+ return {number:page.number,missing:page.missing,pathname,review};
 }
 for(let i=0;i<chapter.pages.length;i+=3)pages.push(...await Promise.all(chapter.pages.slice(i,i+3).map(uploadPage)));
       const coverPath=chapter.coverFile?(await uploadPage({number:'kapak',blob:chapter.coverFile})).pathname:undefined;
@@ -522,7 +529,7 @@ function showChapter(chapter) {
     const bar=item('div','',section);
     const barLabel=item('span','Sayfa '+page.number+(page.missing.length?' · '+page.missing.length+' metin kaldı':''),bar);
     bar.className='tools';
-    const edit=item('button','Balonu düzenle',bar);edit.dataset.admin="";edit.hidden=!admin;
+    const edit=item('button','Metni düzenle',bar);edit.dataset.admin="";edit.hidden=!admin;
     const image=item('img','',section);
     image.alt='Sayfa '+page.number;
     image.className='reader-picture';
@@ -612,9 +619,9 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
       const issue=select.value===''?null:page.review?.[Number(select.value)];
       field.value=issue?.tr||'';
       box=issue?.box;
-      panel.lastElementChild.textContent=box?'Metin alanı seçildi. Türkçe metni kontrol edip kaydet.':'Görselde çevrilecek yazının etrafına bir dikdörtgen çiz.';
+      panel.lastElementChild.textContent=box?(issue.id?issue.id+' · ':'')+'Metin alanı seçildi. Türkçe metni kontrol edip kaydet.':'Görselde çevrilecek yazının etrafına bir dikdörtgen çiz.';
     };
-    const apply=item('button','Balona yaz ve kaydet',panel);
+    const apply=item('button','Metni yerleştir ve kaydet',panel);
     const cancel=item('button','İptal',panel);
     item('p','Görselde İngilizce yazının etrafına bir dikdörtgen çiz.',panel);
     const picture=image.closest('.manga-picture');
@@ -637,7 +644,8 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
     };
     cancel.onclick=()=>{panel.remove();canvas.remove();picture.hidden=false;edit.disabled=false;};
     apply.onclick=async()=>{
-      if(!box || box.right-box.x<8 || box.bottom-box.y<8 || !field.value.trim()) {
+      if(!box || box.x<0 || box.y<0 || box.right>canvas.width || box.bottom>canvas.height ||
+        box.right-box.x<8 || box.bottom-box.y<8 || !field.value.trim()) {
         panel.lastElementChild.textContent='Bir alan seç ve Türkçe metni gir.';
         return;
       }
@@ -750,7 +758,8 @@ function prototypeLetter(canvas, entries, words) {
     };
     placements.push({box,tr});
   }
-  for (const {box,tr} of placements) {
+  const regions=MangaTranslate.identify(placements.map(entry=>({...entry,kind:balloonBox(canvas,entry.box)?'balloon':'text'})));
+  for (const {box,tr} of regions) {
     const width=box.right-box.x, height=box.bottom-box.y;
     const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
     const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
@@ -848,14 +857,23 @@ async function processPage(worker,bitmap,entries,translation,format,signal,onSlo
       return {rendered:missing.length<entries.length?await encode(canvas):null,review:missing.map(tr=>({tr,text:''}))};
     }
     const scanned=await ocr(MangaOCR.scan(worker,canvas,window.Tesseract.PSM,ocrSignal,{rightToLeft:format==='manga'}));
-    const translated=await MangaTranslate.translate(scanned.groups,translation);
-    const review=[...scanned.review];
+    const classify=entry=>{
+      const fit=balloonBox(canvas,entry.box);
+      return {...entry,fit,kind:entry.region?.kind||(fit?'balloon':'text')};
+    };
+    const detected=[
+      ...scanned.groups.map(entry=>({...classify(entry),readable:true})),
+      ...scanned.review.map(classify)
+    ].sort((a,b)=>MangaOCR.readingOrder(a,b,format==='manga'));
+    const regions=MangaTranslate.identify(detected);
+    const translated=await MangaTranslate.translate(regions.filter(entry=>entry.readable),translation);
+    const byId=new Map(translated.map(({id,tr})=>[id,tr]));
+    const review=[];
     const planned=[];
-    for(const entry of translated){
-      const fit=entry.region?balloonBox(canvas,entry.box):null;
-      const edit={...entry,fit};
-      if(entry.tr && (fit||uniformBackground(canvas,entry.box)) &&
-        !planned.some(other=>MangaOCR.intersection(other.fit||other.box,fit||entry.box)>0))planned.push(edit);
+    for(const {id,box,fit,text} of regions){
+      const edit={id,box,fit,text,tr:byId.get(id)||''};
+      if(edit.tr && (fit||uniformBackground(canvas,box)) &&
+        !planned.some(other=>MangaOCR.intersection(other.fit||other.box,fit||box)>0))planned.push(edit);
       else review.push(edit);
     }
     let changed=0;
@@ -971,7 +989,8 @@ async function createChapter(event) {
         signal.throwIfAborted();
         page.review.push({text:'Metin işlenemedi: '+error.message});
       }finally {picture.bitmap.close();}
-      page.missing=page.review.map(({tr,text})=>tr&&text?tr+' · '+text:tr||text||'Okunamayan metin bölgesi');
+      page.missing=page.review.map(({id,tr,text})=>(id?id+' · ':'')+
+        (tr&&text?tr+' · '+text:tr||text||'Okunamayan metin bölgesi'));
       pages.push(page);
     }
     if(!pages.length)throw Error('Hiçbir sayfa açılamadı. '+(Object.values(sourceErrors)[0]||''));

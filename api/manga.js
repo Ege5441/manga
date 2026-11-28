@@ -7,6 +7,23 @@ const imageTypes=new Set(['image/webp','image/png','image/jpeg','image/gif','ima
 const error=(res,status,message)=>res.status(status).json({error:message});
 const scope=id=>'manga/images/'+id+'/';
 const seriesKey=value=>value.trim().normalize().toLocaleLowerCase('tr');
+function validReview(review,missing) {
+  if(!Array.isArray(review)||review.length!==missing.length||review.length>1000)return false;
+  const ids=new Set();
+  for(const entry of review) {
+    if(!entry||typeof entry.text!=='string'||entry.text.length>6000||
+      (entry.tr!==undefined&&(typeof entry.tr!=='string'||entry.tr.length>2000)))return false;
+    if(entry.id!==undefined){
+      if(typeof entry.id!=='string'||!/^[bm]-[1-9]\d{0,3}$/.test(entry.id)||ids.has(entry.id)||!entry.box)return false;
+      ids.add(entry.id);
+    }
+    if(entry.box!==undefined) {
+      const {x,y,right,bottom}=entry.box||{};
+      if(![x,y,right,bottom].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000)||x>=right||y>=bottom)return false;
+    }
+  }
+  return true;
+}
 async function manifest(id) {
   const pathname='manga/catalog/'+id+'.json';
   const {blobs}=await list({prefix:pathname,limit:1});
@@ -97,6 +114,7 @@ export default async function handler(req,res) {
         input.name.length>120||typeof input.number!=='string'||!Number.isFinite(Number(input.number))||Number(input.number)<=0||
         !Array.isArray(input.pages)||!input.pages.length||!Array.isArray(input.unavailable)||
         input.pages.some(p=>!p||!Number.isSafeInteger(p.number)||p.number<1||!Array.isArray(p.missing)||
+          (p.review!==undefined&&!validReview(p.review,p.missing))||
           !p.missing.every(x=>typeof x==='string')||typeof p.pathname!=='string'||!p.pathname.startsWith(scope(input.id))))
         return error(res,400,'Bölüm verisi geçersiz.');
       const key=input.name.trim().normalize().toLocaleLowerCase('tr');
@@ -115,7 +133,9 @@ export default async function handler(req,res) {
       if(input.pages.some(p=>!allowed.has(p.pathname)) || (input.coverPath && !allowed.has(input.coverPath)))return error(res,400,'Bir sayfa veya kapak depoda bulunamadı.');
       const cover=input.coverPath?allowed.get(input.coverPath):existing?.cover;
       const format=input.format==='manhwa'?'manhwa':input.format==='manga'?'manga':existing?.format||'manga';
-      const pages=input.pages.map(({number,missing,pathname})=>({number,missing,pathname,blob:allowed.get(pathname)}));
+      const pages=input.pages.map(({number,missing,pathname,review})=>({
+        number,missing,pathname,blob:allowed.get(pathname),review:review?.map(({id,text,tr,box})=>({id,text,tr,box}))
+      }));
       try {
         await put('manga/catalog/'+input.id+'.json',JSON.stringify({id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable,cover,format}),
           {access:'public',contentType:'application/json',allowOverwrite:input.replace===true,cacheControlMaxAge:60});

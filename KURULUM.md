@@ -35,7 +35,7 @@ Yerel yönetici girişi: kullanıcı `Sakarya`, şifre `dev-password` (`MANGA_AD
 
 | Değişken | Açıklama |
 | --- | --- |
-| `MANGA_ANTHROPIC_API_KEY` | Sunucu çevirisi için Claude kullanır. `MANGA_ANTHROPIC_MODEL` verilmezse `claude-haiku-5-5`. Öncelik bu anahtardadır. |
+| `MANGA_ANTHROPIC_API_KEY` | Sunucu çevirisi için Claude kullanır. `MANGA_ANTHROPIC_MODEL` verilmezse `claude-haiku-4-5`. Öncelik bu anahtardadır. |
 | `MANGA_OPENAI_API_KEY` | Önceki gibi OpenAI. |
 
 ## Yeni özellikler
@@ -57,3 +57,29 @@ Yerel yönetici girişi: kullanıcı `Sakarya`, şifre `dev-password` (`MANGA_AD
 ## Hukuki not
 
 Bu araç, yüklediğin sayfaları çevirip yayımlar. Yalnızca yayın/çeviri hakkına sahip olduğun veya izin aldığın içerikleri **Herkese açık** yap. Başkasının telifli eserlerini izinsiz yayımlamak hak sahibinin haklarını ihlal edebilir; bu yüzden varsayılan görünürlük *Özel*dir.
+
+---
+
+# v3 · Bu sürümde neler değişti
+
+- **Bölüme özel sabit çeviriler tamamen kaldırıldı.** v2 paketinde `yonetim.html` içinde hâlâ tek bir seriye ait hazır çeviri listesi (`script`), sayfa anahtarları (`preparedPages`) ve bu listeyi görsele eşleyen `prototype*` fonksiyonları duruyordu. Artık her seri/bölüm aynı akıştan geçer: OCR → kimlik (b-/m-) → bağlamlı çeviri → aynı konuma yerleştirme.
+- **Genel reklam/filigran algılama:** URL'ler, alan adı benzeri metinler (`site . com`, `www.`), "read at… / read first on our site" kalıpları ve çeviri grubu künyeleri (scans, translated by, TL/PR/TS, discord.gg, patreon, ko-fi) çevrilmez ve görselde olduğu gibi bırakılır. Denetim listesinde "Kaynak site/filigran metni — çevrilmedi" olarak görünür. Siteye özel kural yoktur.
+- **Çeviri istemi geliştirildi:** balonlara bölünmüş cümlelerin doğal sürdürülmesi, ses efektlerinin kısa Türkçe karşılıkları, isimlerin korunması/hitapların doğal uyarlanması ve filigran metinlerinin boş bırakılması eklendi.
+- **Varsayılan Claude modeli düzeltildi:** var olmayan `claude-haiku-5-5` yerine `claude-haiku-4-5`. `MANGA_ANTHROPIC_MODEL` / `MANGA_OPENAI_MODEL` ile değiştirilebilir.
+- Reklam algılama için yeni test eklendi (`npm test`: 23 test).
+
+## Vercel ortam değişkenleri
+
+| Değişken | Zorunlu mu | Açıklama |
+| --- | --- | --- |
+| `BLOB_READ_WRITE_TOKEN` | Evet | Public Blob bağlanınca otomatik eklenir. |
+| `MANGA_ADMIN_PASSWORD` | Evet | Yönetici şifresi. |
+| `MANGA_SESSION_SECRET` | Evet | En az 32 karakter, rastgele. |
+| `MANGA_ADMIN_USERNAME` | Hayır | Varsayılan `Sakarya`. |
+| `MANGA_ANTHROPIC_API_KEY` / `MANGA_ANTHROPIC_MODEL` | Hayır | Claude ile sunucu çevirisi (öncelikli). |
+| `MANGA_OPENAI_API_KEY` / `MANGA_OPENAI_MODEL` | Hayır | OpenAI ile sunucu çevirisi (varsayılan `gpt-4.1-mini`). |
+
+## Bilinen sınırlar
+
+- Canlı çeviri kalitesi (gerçek API anahtarıyla) bu sürümde de test edilmedi.
+- Sunucuya giden bağlam hâlâ yalnızca aynı bölümdeki önceki çevirilerdir (sonraki satırlar gönderilmez); manga sağdan sola okuma sırası ve uzun kelimelerde heceleme iyileştirmeleri bir sonraki adımda ele alınmalıdır.

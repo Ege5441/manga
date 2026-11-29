@@ -91,135 +91,6 @@ function unpackArchive(text) {
   return {html, base, images};
 }
 
-const script = [
-`you truly are worthy of being my nemesis warrior of light|Gerçekten ezelî düşmanım olmaya layıksın, Işık Savaşçısı!
-the terrifying immortal king|Dehşet saçan Ölümsüz Kral…
-you live up to your title nightmare of the realm|Bu diyarın kâbusu unvanının hakkını veriyorsun…
-immortal king|Ölümsüz Kral!
-however with the power of light on our side we shall not fall|Ama ışığın gücü yanımızdayken yenilmeyeceğiz!
-the valiant warrior of light|…Yiğit Işık Savaşçısı…
-hm this fight feels a little too theatrical|Hım… Bu dövüş biraz fazla tiyatroya kaçıyor.
-although i guess it is all just an act|Gerçi… zaten hepsi rol icabı.`,
-`and this lazy bum holed up in his room|…Ve odasına kapanmış bu miskin herif…
-man howd it all come to this|Ya… İşler nasıl bu noktaya geldi?
-are all me|…Üçü de benim.
-hello|Merhaba.
-i am from the transfer division of the awakeners management bureau|Uyananlar Yönetim Dairesinin Transfer Biriminden geliyorum.
-are you mr seonghyeon han|Han Seonghyeon siz misiniz?
-yes i am|…Evet, benim.
-identity confirmed thank you|Kimliğiniz doğrulandı. Teşekkürler.
-in the event that you become an awakener please notify the bureau|Uyanış yaşarsanız lütfen daireye bildirin.
-have a good day|İyi günler.
-and that concludes my first human interaction in six months|Altı ay sonra ilk kez biriyle konuşmuş oldum.
-which means|Yani…`,
-`i wont be opening my front door for another six months|…Bir altı ay daha kapımı açmayacağım.
-this is expired|…Bunun tarihi geçmiş.
-i havent left my house in two years im a social recluse|İki yıldır evden çıkmadım. Kendimi herkesten soyutladım.
-some might call me pathetic|Bazıları bana zavallı diyebilir…
-hup|Hop!
-or say im weak willed|…İradesiz olduğumu da söyleyebilirler…
-but im a victim darn it|…Ama olanlar benim suçum değil ki.
-breaking news|Son dakika!
-the fire department is actively working to extinguish a fire at a commercial building|İtfaiye, bir iş yerinde çıkan yangını söndürmeye çalışıyor!
-the arsonist appears to be an awakener who committed the crime before being transferred to another dimension|Kundakçının, başka bir boyuta gönderilmeden önce suçu işleyen bir Uyanan olduğu düşünülüyor!
-awakeners|Uyananlar.
-one day humans suddenly began to acquire supernatural powers|Bir gün insanlar aniden doğaüstü güçler kazanmaya başladı…
-which are known as abilities|…Bu güçlere yetenek deniyor.
-upon awakening they are forcibly transported to another world within 24 hours|Uyandıktan sonraki 24 saat içinde zorla başka bir dünyaya gönderiliyorlar…
-and can only return to earth by fulfilling a specific condition|…Dünya’ya ancak belirli bir koşulu yerine getirerek dönebiliyorlar.`,
-`however only a small number of people managed to make it back|Ancak çok azı geri dönmeyi başardı.
-thus in their despair and frustration|Bu yüzden çaresizlik ve öfkeye kapılan…
-many awakeners began committing reckless crimes before being sent away|…Birçok Uyanan, gönderilmeden önce gözü dönmüş hâlde suç işlemeye başladı.
-two years ago|İki yıl önce…
-i lost my family and my leg to one of those crimes|…O suçlardan biri yüzünden ailemi ve bacağımı kaybettim.
-and perhaps the will to get back on my feet too|Belki de yeniden ayağa kalkma isteğimi de.
-hrrg|Hırrg…!
-this is pointless why do i even bother|Bunun bir faydası yok… Niye uğraşıyorum ki?`,
-`im pathetic|Ne kadar zavallıyım…
-why do i crumble in fear the moment i try to step outside|Dışarı adım atmaya kalktığım anda neden korkudan dağılıyorum?
-would things have been different if i were braver|Daha cesur olsaydım her şey farklı olur muydu?
-if only i could leave this room and go anywhere at all|Keşke bu odadan çıkıp bir yere gidebilsem… Neresi olursa…
-dimensional inflection detected connecting to the akasha system|Boyutsal sapma algılandı. Akasha Sistemine bağlanılıyor.
-awakening innate skill|Doğuştan gelen beceri uyandırılıyor.
-what|Ne?!
-th this is how it happens|B-böyle mi oluyor?!
-innate skill avatar awakened|Doğuştan gelen Avatar becerisi uyandı.
-innate skill awakened|Doğuştan Gelen Beceri Uyandı
-time remaining until interdimensional transfer|Boyutlar arası aktarıma kalan süre…
-timer|Sayaç
-24 hours 24 hours remaining|24 saat. Kalan süre 24 saat.
-no way me|Olamaz! Ben mi?!`,
-`this has to be a joke|Bu şaka olmalı!
-should you fail to enter the portal within the time limit|Süre dolmadan portala girmezseniz…
-ah|Ah…
-you will be forcibly escorted|…Zorla götürüleceksiniz.
-aaahhh|Aaaah!
-they say it takes at least a year to return to earth|Dünya’ya dönmek en az bir yıl sürüyormuş.
-but since time flows ten times slower there|Ama orada zaman on kat daha yavaş akıyor…
-that means ill have to survive for a decade before i can make it back|…Yani dönebilmek için orada on yıl hayatta kalmam gerekiyor!
-can i really do it|Bunu… gerçekten başarabilir miyim?
-3 minutes|3 dakika.
-3 minutes remaining until transfer|Aktarıma 3 dakika kaldı.
-haa|Hah…
-haa|Hah…`,
-`no|Hayır…
-no i cant even step outside my house|Hayır! Evimin dışına bir adım bile atamıyorum!
-i have no special talent or skills|Özel bir yeteneğim ya da becerim yok…
-so how the hell am i supposed to survive in another dimension|…Başka bir boyutta nasıl hayatta kalacağım ki?!
-wait|…Dur!
-skill|Beceri mi?
-i have my ability|Benim bir yeteneğim var!
-alright lets see what it does|Peki, bakalım ne işe yarıyor!
-activate skill avatar|Avatar becerisini etkinleştir!`,
-`wh whoa|N-Ne?!
-its me|Bu benim?!
-ugh|Ah!
-i can see two of me|Kendimi iki tane görüyorum…
-wait is this|Bir dakika, acaba…
-yeah it is|…Evet, öyle!
-my vision is shared with my avatar|Avatarımın gözünden de görebiliyorum!
-mmph moving both bodies separately is making me feel dizzy|Ih… İki bedeni ayrı ayrı hareket ettirmek başımı döndürüyor.
-i dont think i can control them at the same time|Sanırım ikisini aynı anda kontrol edemem…`,
-`1 minute 1 minute remaining until transfer|1 dakika. Aktarıma 1 dakika kaldı.
-you will be forcibly escorted if you do not step into the portal|Portala adım atmazsanız zorla götürüleceksiniz.
-ugh|Of…
-this means the avatar is completely worthless|Demek avatar hiçbir işe yaramıyor.
-a useless power for a useless person like me huh|Benim gibi işe yaramaz birine de böyle bir güç yakışırdı, değil mi?
-man if only|Ah, keşke…
-someone else would go instead|…Başka biri gitse…
-of me|…Benim yerime…
-awakener recognized commencing transfer|Uyanan tespit edildi. Aktarım başlatılıyor.
-it|İşe…`,
-`transferring|Aktarılıyor.
-it worked|…İşe yaradı!
-the portal recognized my avatar as me|Portal avatarımı ben sandı!
-transfer to auterica dimension complete|Auterica boyutuna aktarım tamamlandı.
-huh|Ha…?
-why am i here i sent my avatar|Ben niye buradayım?! Avatarımı gönderdim!`,
-`to return to earth purchase the return entry in the karma shop|Dünya’ya dönmek için Karma Mağazasından “Dönüş” satın alın.
-collect karma during your adventures|Maceralarınız sırasında Karma toplayın!
-current karma 0|Mevcut Karma · 0
-ugh|Ah!
-no its not me im just seeing through my avatars eyes|Yok, oradaki ben değilim… Sadece avatarımın gözlerinden görüyorum!
-gah this is making my head spin|Of, başım dönüyor!
-dismiss avatar|Avatarı geri çağır!`,
-`well at least i dont have to go to another dimension now|Eh, en azından artık başka bir boyuta gitmek zorunda değilim…
-summon avatar|Avatarı çağır!
-ugh|Of…
-seriously is this some kind of joke|Cidden, bu bir şaka mı?
-what am i supposed to do with this useless power|Bu işe yaramaz güçle ne yapacağım ben?
-congratulations you completed a feat|Tebrikler! Bir başarım tamamladınız!
-return to earth on your own without the aid of the karma shop|Karma Mağazasının yardımı olmadan kendi başınıza Dünya’ya dönün!
-receiving a special perk|Özel bir ayrıcalık kazanılıyor!
-feat complete|Başarım tamamlandı!
-interdimensional portal|Boyutlar Arası Portal
-once a day you may teleport to a location you accessed through the interdimensional portal|Günde bir kez, bu portalla daha önce ulaştığınız bir konuma ışınlanabilirsiniz.
-huh|…Ha?
-karma increasing drastically|Karma hızla artıyor.
-and so|Ve böylece…
-whaaaat|Neeee?!
-i became the awakener who returned to earth in record time|…Dünya’ya en kısa sürede dönen Uyanan oldum.`
-];
 
 function balloonBox(canvas,box){
  const ctx=canvas.getContext('2d');
@@ -278,7 +149,8 @@ function uniformBackground(canvas,box) {
 function paintText(canvas,placements) {
   const ctx=canvas.getContext("2d");
   const missed=[];
-  for (const {box,tr,fit,solid} of placements) {
+  for (const {box,tr:rawTr,text:sourceText,fit,solid} of placements) {
+    const tr=sourceText?MangaTranslate.matchCase(sourceText,rawTr):rawTr;
     const width=box.right-box.x, height=box.bottom-box.y;
     const color=solid||null;
     const left=color?null:ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
@@ -313,17 +185,11 @@ function paintText(canvas,placements) {
       }
     }
     let lines,size;
+    const measure=value=>ctx.measureText(value).width;
     for (size=Math.min(34,Math.floor(textHeight*.8));size>=8;size--) {
       ctx.font='700 '+size+'px Arial, sans-serif';
-      lines=[];
-      let line='';
-      for(const word of tr.split(' ')) {
-        const next=line ? line+' '+word : word;
-        if(line && ctx.measureText(next).width>textWidth) {lines.push(line);line=word;}
-        else line=next;
-      }
-      if(line) lines.push(line);
-      if(lines.length*size*1.13<=textHeight && lines.every(line=>ctx.measureText(line).width<=textWidth)) break;
+      lines=MangaTranslate.wrapLines(measure,tr,textWidth);
+      if(lines && lines.length*size*1.13<=textHeight && lines.every(line=>measure(line)<=textWidth)) break;
     }
     if(size<8){missed.push(tr);continue;}
     if(color||fit){
@@ -841,90 +707,6 @@ function encode(canvas,quality=.94) {
   const type=Math.max(canvas.width,canvas.height)>16383?'image/jpeg':'image/webp';
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),type,quality));
 }
-const prototypeNormalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-function prototypeSimilarity(a, b) {
-  if (a === b) return 1;
-  if (Math.abs(a.length - b.length) > Math.max(a.length, b.length) * .30) return 0;
-  let previous = Array.from({length:b.length+1}, (_, i) => i);
-  for (let i=1; i<=a.length; i++) {
-    const row = [i];
-    for (let j=1; j<=b.length; j++) row[j] = Math.min(row[j-1]+1, previous[j]+1, previous[j-1]+(a[i-1]!==b[j-1]));
-    previous = row;
-  }
-  return 1 - previous[b.length] / Math.max(a.length,b.length,1);
-}
-
-async function prototypeReadWords(worker, canvas, signal) {
-  await worker.setParameters({tessedit_pageseg_mode:window.Tesseract.PSM.SPARSE_TEXT});
-  const slice = document.createElement('canvas');
-  slice.width = canvas.width;
-  const height = 1450;
-  const words = [];
-  for (let top=0; top<canvas.height; top+=height) {
-    signal.throwIfAborted();
-    const from = Math.max(0, top-100);
-    slice.height = Math.min(canvas.height-from, height+top-from+100);
-    slice.getContext('2d').drawImage(canvas,0,from,canvas.width,slice.height,0,0,slice.width,slice.height);
-    const {data} = await worker.recognize(slice, {}, {blocks:true,text:false});
-    for (const block of data.blocks || []) for (const paragraph of block.paragraphs) for (const line of paragraph.lines) {
-      const middle = from+(line.bbox.y0+line.bbox.y1)/2;
-      if (middle<top || middle>=top+height) continue;
-      const row = line.words.filter(word => prototypeNormalize(word.text));
-      if (row.length) words.push({y:middle, words:row.map(word=>({...word.bbox,y0:word.bbox.y0+from,y1:word.bbox.y1+from,text:prototypeNormalize(word.text)}))});
-    }
-  }
-  return words.sort((a,b)=>a.y-b.y).flatMap(row=>row.words);
-}
-
-function prototypeMatchWords(words, needle, start) {
-  const target = prototypeNormalize(needle);
-  const cutoff = target.length < 9 ? 1 : .79;
-  let best = null;
-  for (let i=start;i<words.length;i++) {
-    let candidate = '';
-    for (let j=i;j<words.length;j++) {
-      if (words[j].y1-words[i].y0>330) break;
-      candidate += words[j].text;
-      if (candidate.length>target.length*1.27) break;
-      const score = prototypeSimilarity(candidate,target);
-      if (score>=cutoff && (!best || score>best.score)) {
-        best={start:i,end:j+1,score};
-        if (score===1) return best;
-      }
-    }
-  }
-  return best;
-}
-
-function prototypeRegions(canvas, entries, words) {
-  let cursor = 0;
-  const placements = [];
-  const missing = [];
-  for (const entry of entries) {
-    const [en,tr] = entry.split('|');
-    const match = prototypeMatchWords(words,en,cursor);
-    if (!match) {missing.push({text:en,tr,reason:"Hazır çeviri için metin bölgesi bulunamadı."}); continue;}
-    const group = words.slice(match.start,match.end);
-    cursor = match.end;
-    const box = {
-      x:Math.max(0,Math.min(...group.map(w=>w.x0))-3),
-      y:Math.max(0,Math.min(...group.map(w=>w.y0))-3),
-      right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
-      bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
-    };
-    placements.push({box,tr,text:en});
-  }
-  return {placements,missing};
-}
-
-const preparedPages='78a4b1 7aca6b 7353ee f58c38 45db54 35e3f7 17ae2e a86acd cb564a f82709 7b0c29 f29438'.split(' ');
-function preparedPage(urls) {
-  for(const url of urls) {
-    const key=url.match(/\/my-avatars-path-to-greatness\/1\/([a-f\d]{6})\.webp(?:[?#]|$)/i)?.[1];
-    if(key)return key;
-  }
-  return '';
-}
 
 function until(promise,signal) {
   return new Promise((resolve,reject)=>{
@@ -1128,7 +910,7 @@ $('prepare-translation').onclick=async()=>{
   finally{button.disabled=false;}
 };
 
-async function processPage(worker,bitmap,entries,translation,format,signal,onSlowOCR) {
+async function processPage(worker,bitmap,translation,format,signal,onSlowOCR) {
   const canvas=document.createElement('canvas');
   canvas.width=bitmap.width;canvas.height=bitmap.height;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -1143,31 +925,25 @@ async function processPage(worker,bitmap,entries,translation,format,signal,onSlo
         throw error;
       }
     }
-    let scanned,unmatched=[];
-    if(entries.length){
-      const words=await ocr(prototypeReadWords(worker,canvas,ocrSignal));
-      const {placements,missing}=prototypeRegions(canvas,entries,words);
-      scanned={groups:placements,review:[]};
-      unmatched=missing;
-    }else{
-      scanned=await ocr(MangaOCR.scan(worker,canvas,window.Tesseract.PSM,ocrSignal,{rightToLeft:format==='manga'}));
-    }
+    const unmatched=[];
+    const scanned=await ocr(MangaOCR.scan(worker,canvas,window.Tesseract.PSM,ocrSignal,{rightToLeft:format==='manga'}));
     const classify=entry=>{
       const fit=balloonBox(canvas,entry.box);
       return {...entry,fit,kind:entry.region?.kind||(fit?'balloon':'text'),safe:!!fit||uniformBackground(canvas,entry.box)};
     };
-    const detected=[
+    // Okuma sırası formata göre (manga: sağdan sola sütunlar). identify() bu sıraya göre b-/m- numarası verir.
+    const detected=MangaOCR.order([
       ...scanned.groups.map(entry=>({...classify(entry),readable:true})),
       ...scanned.review.map(classify)
-    ].sort((a,b)=>MangaOCR.readingOrder(a,b,format==='manga'));
+    ],format==='manga');
     const grouped=[];
     for(const entry of detected){
-      const merged=entries.length?null:joinBalloonLines(canvas,grouped.at(-1),entry);
+      const merged=joinBalloonLines(canvas,grouped.at(-1),entry);
       if(merged)grouped[grouped.length-1]=merged;
       else grouped.push(entry);
     }
-    const regions=MangaTranslate.identify(grouped);
-    const translated=entries.length?regions:await MangaTranslate.translate(regions.filter(entry=>entry.readable&&entry.safe),translation);
+    const regions=MangaTranslate.identify(grouped).map(entry=>MangaTranslate.isAdText(entry.text)?{...entry,ad:true}:entry);
+    const translated=await MangaTranslate.translate(regions.filter(entry=>entry.readable&&entry.safe&&!entry.ad),translation);
     const byId=new Map(translated.map(({id,tr})=>[id,tr]));
     const {changed,review,audit}=placePageRegions(canvas,[...unmatched,...regions.map(entry=>({...entry,tr:byId.get(entry.id)||''}))]);
     return {rendered:changed?await encode(canvas):null,review,audit};
@@ -1186,10 +962,11 @@ function placePageRegions(canvas,regions) {
         MangaOCR.intersection(first,b.box)>0||MangaOCR.intersection(a.box,second)>0;
     };
     let changed=0;
-    for(const {id,box,fit,text,raw,readable,safe,tr,reason:previousReason} of regions){
+    for(const {id,box,fit,text,raw,readable,safe,tr,ad,reason:previousReason} of regions){
       let edit={id,box,fit,text,raw,tr,readable,safe};
       let reason;
       if(!box)reason=previousReason||'Metin bölgesi bulunamadı';
+      else if(ad)reason='Kaynak site/filigran metni — çevrilmedi';
       else if(!readable)reason='OCR kontrolü gerekiyor';
       else if(!safe)reason='Arka plan güvenle temizlenemedi';
       else if(!edit.tr)reason='Türkçe çeviri alınamadı';
@@ -1248,13 +1025,12 @@ async function createChapter(event) {
       const response=await MangaSource.fetchSource('html',url.href,signal);
       archive={html:await response.text(),base:response.headers.get('X-Source-URL')||url.href,images:new Map()};
     }else archive=unpackArchive(await file.text());
-    const ordered=MangaSource.pageList(archive.html,archive.base).filter(page=>preparedPage(page.urls)!=='e02119');
+    const ordered=MangaSource.pageList(archive.html,archive.base);
     if(!ordered.length)throw Error('Bölüm görselleri HTML içinde bulunamadı. Sayfayı tarayıcıda tamamen yükleyip MHTML olarak kaydedebilirsin.');
-    const needsTranslator=ordered.some(page=>!preparedPages.includes(preparedPage(page.urls)));
     let translatorStatus='',providerError='';
     const translation={signal,series:name,tone,useMemory:$('use-memory').checked,onError:error=>{providerError=error.message;}};
     if(auto){
-      if(needsTranslator){
+      {
         status.textContent='Türkçe çeviri motoru denetleniyor…';
         translation.server=await MangaTranslate.serverAvailable(signal).catch(()=>false);
         if(!translation.server)translation.browser=await browserTask;
@@ -1262,8 +1038,7 @@ async function createChapter(event) {
         if(!translation.server&&!translation.browser)translatorStatus='Çeviri motoru açılamadı. Sayfalar özgün görsellerle hazırlandı.'+
           (canTranslate?' Sonraki denemeden önce Çeviri modelini hazırla düğmesini kullan.':'');
       }
-      const hasPrepared=ordered.some(page=>preparedPages.includes(preparedPage(page.urls)));
-      if(hasPrepared||translation.server||translation.browser){
+      if(translation.server||translation.browser){
         status.textContent='Metin tanıma hazırlanıyor…';
         try {worker=await openOCRWorker(signal);}
         catch {translatorStatus='OCR açılamadı. Görseller çevirisiz hazırlandı.';}
@@ -1291,16 +1066,14 @@ async function createChapter(event) {
       }
       const page={number,blob:picture.blob,missing:[],review:[]};
       try{
-        const prepared=preparedPages.indexOf(preparedPage(source.urls));
-        if(restartOCR && (prepared>=0 || translation.server || (translation.browser&&!translation.browserFailed))){
+        if(restartOCR && (translation.server || (translation.browser&&!translation.browserFailed))){
           restartOCR=false;
           try {worker=await openOCRWorker(signal);}
           catch {translatorStatus='Metin tanıma yeniden başlatılamadı.';}
         }
-        if(worker && (prepared>=0 || translation.server || (translation.browser&&!translation.browserFailed))){
+        if(worker && (translation.server || (translation.browser&&!translation.browserFailed))){
           status.textContent='Sayfa '+(index+1)+' / '+ordered.length+' · OCR ve çeviri…';
-          const entries=prepared>=0?script[prepared].split('\n'):[];
-          const result=await processPage(worker,picture.bitmap,entries,translation,format,signal,async()=>{
+          const result=await processPage(worker,picture.bitmap,translation,format,signal,async()=>{
             const exhausted=worker;
             worker=null;
             restartOCR=true;

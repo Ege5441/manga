@@ -141,6 +141,27 @@
     return sameLine?(rightToLeft?b.box.x-a.box.x:a.box.x-b.box.x):a.box.y-b.box.y;
   }
 
+  // Okuma sırası. Manhwa/soldan sağa: yukarıdan aşağıya, aynı satırda soldan sağa (önceki davranış).
+  // Manga (sağdan sola): bölgeler yatay örtüşmeye göre sütunlara ayrılır; sütunlar sağdan sola,
+  // her sütunun içi yukarıdan aşağıya okunur. Böylece ilk kimlik (b-1) sağ üstteki balon olur.
+  function order(items,rightToLeft) {
+    if(!rightToLeft)return [...items].sort((a,b)=>readingOrder(a,b,false));
+    const columns=[];
+    for(const entry of [...items].sort((a,b)=>b.box.right-a.box.right||a.box.y-b.box.y)) {
+      const width=entry.box.right-entry.box.x;
+      const column=columns.find(col=>{
+        const shared=Math.min(col.right,entry.box.right)-Math.max(col.x,entry.box.x);
+        return shared>=Math.min(width,col.right-col.x)*.4;
+      });
+      if(column){
+        column.items.push(entry);
+        column.x=Math.min(column.x,entry.box.x);column.right=Math.max(column.right,entry.box.right);
+      } else columns.push({x:entry.box.x,right:entry.box.right,items:[entry]});
+    }
+    columns.sort((a,b)=>(b.x+b.right)-(a.x+a.right));
+    return columns.flatMap(col=>col.items.sort((a,b)=>a.box.y-b.box.y||b.box.right-a.box.right));
+  }
+
   function redLetterCanvas(ctx,surface) {
     const {width,height}=surface;
     const pixels=ctx.getImageData(0,0,width,height),data=pixels.data;
@@ -226,8 +247,7 @@
           review.push(group);
       }
     }
-    results.sort((a,b)=>readingOrder(a,b,rightToLeft));
-    const groups=joinNearby(results);
+    const groups=joinNearby(order(results,rightToLeft));
     let colorRetries=2;
     for(const group of groups){
       if(!colorRetries||performance.now()>retryUntil)break;
@@ -257,5 +277,5 @@
     for(const surface of [slice,scaled,crop])surface.width=surface.height=0;
     return {groups,review:review.filter(group=>!groups.some(g=>intersection(g.box,group.box)/Math.min(area(g.box),area(group.box))>.65))};
   }
-  globalThis.MangaOCR={scan,lightRegions,reliable,intersection,area,readingOrder};
+  globalThis.MangaOCR={scan,lightRegions,reliable,intersection,area,readingOrder,order};
 })();

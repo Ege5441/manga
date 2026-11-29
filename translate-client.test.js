@@ -82,6 +82,19 @@ test('wrapLines: 25 karakterden uzun sığmayan kelime kısa çizgiyle bölünü
   assert.deepEqual(wrapLines(measure,'Merhabalarımızdanmışsınız',100),['Merhabalarımızdanmışsınız'],'25 karakter ve altı bölünmez (yazı küçültülür)');
 });
 
+test('shortenToFit başı korur ve erken cümle sonunda kesmez',()=>{
+  const {shortenToFit}=globalThis.MangaTranslate;
+  const kaynak='Kısa. Sonra çok uzun bir devam cümlesi buradan devam eder durur';
+  const out=shortenToFit(kaynak,40);
+  assert.ok(out,'kısaltma üretilemedi');
+  assert.ok(out.startsWith('Kısa. Sonra'),'baş korunmalı: '+out);
+  assert.ok(out.endsWith('…'),out);
+  assert.ok(out.length<kaynak.length);
+  assert.notEqual(out,'Kısa.');
+  assert.equal(shortenToFit('zaten kısa',40),'zaten kısa','sığan metne dokunulmaz');
+  assert.equal(shortenToFit('KelimeSiniriOlmayanCokUzunMetinParcasi',20),null,'sınır yoksa kısaltılamaz');
+});
+
 test('matchCase: büyük harfli kaynakta Türkçe büyük harf kuralları',()=>{
   const {matchCase}=globalThis.MangaTranslate;
   assert.equal(matchCase('WHAT IS THIS?','bu işte ılık şey'),'BU İŞTE ILIK ŞEY');

@@ -36,6 +36,26 @@
     return letters.length>=3&&letters===letters.toUpperCase()?String(tr).toLocaleUpperCase('tr'):String(tr);
   }
 
+  // Balona sığmayan çeviriyi bir kez kısaltır. Cümlenin başı korunur; kesim, hedef
+  // uzunluğun en az %60'ına ulaşan son kelime sınırında yapılır (erken cümle sonu kabul edilmez).
+  // Sığacak bir sınır bulunamazsa null döner.
+  function shortenToFit(text,maxChars) {
+    const source=String(text||'').replace(/\s+/g,' ').trim();
+    const limit=Math.floor(Number(maxChars)||0);
+    if(!source||limit<8||source.length<=limit)return source;
+    const budget=limit-1; // sona eklenecek "…" için yer
+    const minCut=Math.max(8,Math.ceil(budget*.6));
+    const head=source.slice(0,budget);
+    let cut=-1;
+    for(const match of head.matchAll(/\s+/g))if(match.index>=minCut)cut=match.index;
+    if(cut<0){
+      const boundary=head.search(/[.!?…](?=\s|$)/);
+      if(boundary+1>=minCut)cut=boundary+1;
+    }
+    if(cut<0)return null;
+    return head.slice(0,cut).replace(/[\s,;:–—-]+$/,'')+'…';
+  }
+
   // Satır kaydırma: measure(metin)→genişlik. 25 karakterden uzun ve satıra sığmayan kelime
   // sığana kadar bölünür, sonuna "-" eklenir ve kalanı yeni satıra geçer. Sığdırılamazsa null döner.
   function wrapLines(measure,text,maxWidth,{longWord=25}={}) {
@@ -194,5 +214,5 @@
     }
     return result;
   }
-  globalThis.MangaTranslate={wrapLines,matchCase,isAdText,identify,translate,serverAvailable,memory,memoryNorm};
+  globalThis.MangaTranslate={wrapLines,shortenToFit,matchCase,isAdText,identify,translate,serverAvailable,memory,memoryNorm};
 })();

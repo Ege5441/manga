@@ -184,14 +184,24 @@ function paintText(canvas,placements) {
         ink.set(key,sample);
       }
     }
-    let lines,size;
+    let lines,size,placed=tr;
     const measure=value=>ctx.measureText(value).width;
-    for (size=Math.min(34,Math.floor(textHeight*.8));size>=8;size--) {
-      ctx.font='700 '+size+'px Arial, sans-serif';
-      lines=MangaTranslate.wrapLines(measure,tr,textWidth);
-      if(lines && lines.length*size*1.13<=textHeight && lines.every(line=>measure(line)<=textWidth)) break;
+    const fits=value=>{
+      for (size=Math.min(34,Math.floor(textHeight*.8));size>=8;size--) {
+        ctx.font='700 '+size+'px Arial, sans-serif';
+        lines=MangaTranslate.wrapLines(measure,value,textWidth);
+        if(lines && lines.length*size*1.13<=textHeight && lines.every(line=>measure(line)<=textWidth)) return true;
+      }
+      return false;
+    };
+    if(!fits(placed)){
+      // Bir kez kısalt: sığan en uzun sonu dene. O da sığmazsa alan inceleme listesine düşer.
+      const perLine=Math.max(4,Math.floor(textWidth/Math.max(8,ctx.measureText('n').width||8)));
+      const rows=Math.max(1,Math.floor(textHeight/(8*1.13)));
+      const shortened=MangaTranslate.shortenToFit(placed,perLine*rows);
+      if(!shortened||shortened===placed||!fits(shortened)){missed.push(tr);continue;}
+      placed=shortened;
     }
-    if(size<8){missed.push(tr);continue;}
     if(color||fit){
       ctx.fillStyle=color?'rgb('+color.join(',')+')':'#fff';
       ctx.fillRect(box.x,box.y,width,height);

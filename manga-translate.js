@@ -2,13 +2,31 @@
   const normalize=text=>text.normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('en');
   const unchanged = (source,output) => normalize(source)===normalize(output);
   const regionId=/^[bm]-[1-9]\d{0,3}$/;
-  const creditLine=/^(?:(?:read|visit|follow|support)\s+(?:(?:the|our|this)\s+)?(?:official (?:site|release)|(?:(?:us|series|chapter|comic|manga|manhwa)\s+)?(?:at|on)\s+(?:https?:\/\/|www\.|[^\s]+\.[a-z]{2,}\b))|(?:translation|typesetting|proofreading|cleaning|scanlation)\s+by\b)/i;
   function translationInput(text) {
     const cleaned=text.replace(/\b(IT|THAT|HE|SHE|WHAT|WHO|WHERE|WHEN|HERE|THERE)[’']6\b/gi,"$1'S");
     if(/[a-z]/.test(cleaned)||!/[A-Z]/.test(cleaned))return cleaned;
     return cleaned.toLowerCase().replace(/(^|[.!?]\s+)([a-z])/g,(_,prefix,letter)=>prefix+letter.toUpperCase())
       .replace(/\bi\b/g,'I').replace(/\b(?:xp|hp|mp)\b/g,word=>word.toUpperCase());
   }
+
+  // Çeviri belleği: elle düzeltilen çeviriler tarayıcıda saklanır ve sonraki sayfalarda yeniden kullanılır.
+  const memoryKey='manga_tm';
+  const memoryNorm=text=>text.normalize('NFKC').toLocaleLowerCase('en').replace(/\s+/g,' ').replace(/^[\s"'“”‘’.!?…,-]+|[\s"'“”‘’.!?…,-]+$/g,'');
+  const memory={
+    read(){try{return JSON.parse(localStorage.getItem(memoryKey)||'{}');}catch{return {};}},
+    lookup(text){const value=memory.read()[memoryNorm(text)];return typeof value==='string'?value:'';},
+    remember(text,tr){
+      const key=memoryNorm(text);
+      if(!key||!tr?.trim()||key.length>200)return;
+      const data=memory.read();
+      delete data[key];data[key]=tr.trim();
+      const keys=Object.keys(data);
+      for(const old of keys.slice(0,Math.max(0,keys.length-2000)))delete data[old];
+      try{localStorage.setItem(memoryKey,JSON.stringify(data));}catch{}
+    },
+    size(){return Object.keys(memory.read()).length;},
+    clear(){try{localStorage.removeItem(memoryKey);}catch{}}
+  };
 
   function identify(regions) {
     const counts={b:0,m:0};
@@ -37,9 +55,9 @@
     return (await response.json()).available===true;
   }
 
-  async function serverBatch(lines,signal) {
+  async function serverBatch(lines,signal,extra={}) {
     const response=await fetch('/api/translate',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({lines}),signal});
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({lines,...extra}),signal});
     const result=await response.json().catch(()=>null);
     if(!response.ok)throw Error(result?.error||'Sunucu çevirisi başarısız.');
     if(!Array.isArray(result?.translations)||result.translations.some(entry=>!entry||!regionId.test(entry.id)||typeof entry.text!=='string'))
@@ -48,19 +66,21 @@
   }
 
   async function browserBatch(translator,lines,signal) {
-    const translations=new Map();
-    let rejection;
-    for(let i=0;i<lines.length;i+=3){
-      const batch=lines.slice(i,i+3);
-      const results=await Promise.allSettled(batch.map(async ({text})=>translator.translate(text,{signal})));
-      for(const [index,result] of results.entries()){
-        if(result.status==='fulfilled')translations.set(batch[index].id,result.value);
-        else rejection=result.reason;
-      }
-      if(signal.aborted)break;
+    if(lines.length===1){
+      const [{id,text}]=lines;
+      return new Map([[id,await translator.translate(text,{signal})]]);
     }
-    if(!translations.size&&rejection)throw rejection;
-    return translations;
+    const input=lines.map(({id,text})=>'['+id+'] '+text).join('\n');
+    const output=await translator.translate(input,{signal});
+    const matches=[...output.matchAll(/\[\s*([bm])\s*[-–]\s*([1-9]\d{0,3})\s*\]\s*([\s\S]*?)(?=\[[^\]\n]{1,20}\]|$)/gi)];
+    const mapped=matchTranslations(matches.map(([,type,number,text])=>({id:type.toLowerCase()+'-'+number,text})),lines);
+    for(const {id,text} of lines) {
+      if(mapped.get(id))continue;
+      signal?.throwIfAborted();
+      try {mapped.set(id,await translator.translate(text,{signal}));}
+      catch(error){signal?.throwIfAborted();mapped.set(id,'');}
+    }
+    return mapped;
   }
 
   async function translate(groups,state) {
@@ -72,10 +92,20 @@
       const batch=groups.slice(i,i+8);
       const lines=batch.filter(group=>regionId.test(group.id)&&group.text.trim()&&group.text.length<=800)
         .map(({id,text})=>({id,text:translationInput(text)}));
-      let translations;
-      if(lines.length&&state.server&&!serverFailedHere){
+      let translations=new Map();
+      const pending=[];
+      for(const line of lines){
+        const remembered=state.useMemory===false?'':memory.lookup(line.text);
+        if(remembered)translations.set(line.id,remembered);else pending.push(line);
+      }
+      if(pending.length&&state.server&&!serverFailedHere){
         try {
-          translations=await serverBatch(lines,AbortSignal.any([signal,AbortSignal.timeout(14000)]));
+          const extra={};
+          if(state.series)extra.series=state.series;
+          if(state.tone&&state.tone!=='natural')extra.tone=state.tone;
+          if(state.history?.length)extra.context=state.history.slice(-6);
+          const fromServer=await serverBatch(pending,AbortSignal.any([signal,AbortSignal.timeout(14000)]),extra);
+          translations=new Map([...translations,...fromServer]);
           state.serverFailures=0;
         } catch(error){
           signal.throwIfAborted();
@@ -85,17 +115,12 @@
           onError(Error((state.server?'Bu sayfada sunucu çevirisi tamamlanamadı. ':'Sunucu çevirisi durdu. ')+error.message));
         }
       }
-      const remaining=lines.filter(({id,text})=>!translations?.get(id)||unchanged(text,translations.get(id)));
-      for(const {id} of remaining)translations?.delete(id);
-      if(remaining.length && !state.browserFailed && !browserFailedHere) {
+      const remaining=lines.filter(({id})=>!translations.get(id));
+      if(remaining.length && state.browser && !state.browserFailed && !browserFailedHere) {
         try {
-          const browser=state.browser||await state.getBrowser?.();
-          if(browser){
-            const fallback=await browserBatch(browser,remaining,AbortSignal.any([signal,AbortSignal.timeout(9000)]));
-            signal.throwIfAborted();
-            translations=new Map([...(translations||[]),...fallback]);
-            state.browserFailures=0;
-          }
+          const fallback=await browserBatch(state.browser,remaining,AbortSignal.any([signal,AbortSignal.timeout(9000)]));
+          translations=new Map([...(translations||[]),...fallback]);
+          state.browserFailures=0;
         } catch(error){
           signal.throwIfAborted();
           browserFailedHere=true;
@@ -105,12 +130,13 @@
         }
       }
       for(const group of batch){
-        const value=translations?.get(group.id);
-        const tr=typeof value==='string'?value.trim():'';
+        const tr=translations?.get(group.id)?.trim()||'';
         result.push({...group,tr:tr && !unchanged(group.text,tr)?tr:''});
+        if(tr&&(state.history||=[]))state.history.push(tr.slice(0,200));
       }
+      if(state.history?.length>12)state.history.splice(0,state.history.length-12);
     }
     return result;
   }
-  globalThis.MangaTranslate={identify,translate,serverAvailable,isCredit:text=>creditLine.test(text)};
+  globalThis.MangaTranslate={identify,translate,serverAvailable,memory,memoryNorm};
 })();

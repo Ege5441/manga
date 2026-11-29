@@ -2,8 +2,14 @@
   "name": "manga-atolyesi",
   "private": true,
   "type": "module",
-  "engines": {"node": "24.x"},
-  "scripts": {"build": "node scripts/prepare-ocr.js"},
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "node scripts/prepare-ocr.js",
+    "dev": "node scripts/dev.js",
+    "test": "node --test test/*.test.js"
+  },
   "dependencies": {
     "@vercel/blob": "^2.0.0",
     "@tesseract.js-data/eng": "1.0.0",

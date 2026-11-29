@@ -161,23 +161,6 @@
     return true;
   }
 
-  function isolateLightInterior(ctx,width,height) {
-    const pixels=ctx.getImageData(0,0,width,height),data=pixels.data;
-    const light=(x,y)=>{
-      const i=(y*width+x)*4;
-      return Math.min(data[i],data[i+1],data[i+2])>=225;
-    };
-    for(let y=0;y<height;y++){
-      let left=0,right=width-1;
-      while(left<=right&&!light(left,y))left++;
-      while(right>=left&&!light(right,y))right--;
-      const row=y*width*4;
-      data.fill(255,row,row+left*4);
-      data.fill(255,row+(right+1)*4,row+width*4);
-    }
-    ctx.putImageData(pixels,0,0);
-  }
-
   async function scan(worker,canvas,psm,signal,{rightToLeft=false}={}) {
     const slice=document.createElement('canvas'),scaled=document.createElement('canvas'),crop=document.createElement('canvas');
     const results=[],review=[];
@@ -225,7 +208,6 @@
         const ctx=crop.getContext('2d');
         ctx.filter='grayscale(1) contrast(1.35)';
         ctx.drawImage(canvas,region.x,region.y,w,h,0,0,crop.width,crop.height);
-        if(region.kind==='balloon')isolateLightInterior(ctx,crop.width,crop.height);
         const attempt=paragraphs(await recognize(crop,psm.SINGLE_BLOCK),region,scale,W,H);
         const reread=combine(attempt);
         const candidate=reread&&(!combined||textScore(reread.text,reread.confidence)>textScore(combined.text,combined.confidence))?

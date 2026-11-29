@@ -1,0 +1,14 @@
+{
+  "name": "KuroManga · Manga Atölyesi",
+  "short_name": "KuroManga",
+  "description": "Türkçeye çevrilmiş manga ve manhwa okuyucusu.",
+  "lang": "tr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0c14",
+  "theme_color": "#0b0c14",
+  "icons": [
+    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KuroManga | Yeni Nesil Dijital Manga Platformu</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b0c14">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & Noto Sans JP & Bangers (Manga efektleri için) -->
@@ -104,7 +107,7 @@
                             Ana Sayfa
                         </button>
                         <button onclick="quickFilterPopular()" class="px-3.5 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors">
-                            Popüler
+                            Güncel
                         </button>
                         
                         <!-- Türler Açılır Menü (Dropdown) -->
@@ -117,16 +120,7 @@
                                 <div class="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-700/50 mb-1">
                                     Kategori Seçin
                                 </div>
-                                <button onclick="selectGenreFromNav('Tümü')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400 flex items-center justify-between">
-                                    <span>Tüm Türler</span>
-                                    <span class="text-xs text-slate-500">8</span>
-                                </button>
-                                <button onclick="selectGenreFromNav('Aksiyon')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Aksiyon</button>
-                                <button onclick="selectGenreFromNav('Fantastik')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Fantastik</button>
-                                <button onclick="selectGenreFromNav('Bilim Kurgu')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Bilim Kurgu</button>
-                                <button onclick="selectGenreFromNav('Dram')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Dram</button>
-                                <button onclick="selectGenreFromNav('Romantik')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Romantik</button>
-                                <button onclick="selectGenreFromNav('Gizem')" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">Gizem</button>
+                                <div id="genreMenuItems"></div>
                             </div>
                         </div>
                     </nav>
@@ -165,7 +159,7 @@
 
             </div>
         </div>
-    </header><a href="/yonetim.html" class="fixed bottom-4 right-4 z-40 rounded-xl bg-rose-700 px-4 py-2 text-white">Yönetim paneli</a>
+    </header><a id="adminLink" hidden href="/yonetim.html" class="fixed bottom-4 right-4 z-40 rounded-xl bg-rose-700 px-4 py-2 text-white">Yönetim paneli</a>
 
     <!-- ==================== ANA İÇERİK ALANI ==================== -->
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 space-y-10">
@@ -182,14 +176,14 @@
                 <!-- Sol: Öne Çıkan Seri Bilgileri -->
                 <div class="lg:col-span-7 space-y-5">
                     <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-bold uppercase tracking-wider">
-                        <i class="fa-solid fa-fire"></i> Haftanın Öne Çıkan Serisi
+                        <i class="fa-solid fa-fire"></i> Son Yayımlanan Seri
                     </div>
 
                     <h1 class="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight">
                         <span id="featuredTitle"></span>
                     </h1>
 
-                    <p id="featuredDetails" class="text-slate-300"></p><div class="flex flex-wrap items-center gap-3 pt-2">
+                    <p id="featuredDetails" class="text-slate-300"></p><div id="continueCard" hidden class="inline-flex items-center gap-3 rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-sm"><span class="text-amber-300 font-semibold">Kaldığın yerden devam et:</span><span data-continue-text class="text-slate-200"></span><button class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs">Devam</button></div><div class="flex flex-wrap items-center gap-3 pt-2">
                         <button id="featuredRead" class="px-6 py-3.5 rounded-xl bg-kuro-accent hover:bg-kuro-accentHover text-white font-bold text-sm shadow-lg shadow-rose-600/30 flex items-center gap-2.5 transition-all hover:scale-[1.02] active:scale-[0.98]">
                             <i class="fa-solid fa-book-open"></i>
                             <span>Hemen Oku</span>
@@ -239,9 +233,9 @@
                                 onchange="handleSortChange(this.value)"
                                 class="bg-kuro-800 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-kuro-accent cursor-pointer"
                             >
-                                <option value="popular">Popülerlik</option>
+                                <option value="popular">Son Güncellenen</option>
                                 <option value="newest">Yeni Eklenenler</option>
-                                <option value="rating">En Yüksek Puan</option>
+                                <option value="alpha">A–Z</option><option value="chapters">En Çok Bölüm</option>
                             </select>
                         </div>
                     </div>
@@ -271,7 +265,7 @@
 
             </div>
 
-            <!-- SAĞ SÜTUN: HAFTANIN EN İYİLERİ YAN PANELİ (4 Sütun) -->
+            <!-- SAĞ SÜTUN: SON GÜNCELLENENLER YAN PANELİ (4 Sütun) -->
             <aside class="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
                 
                 <!-- Popüler Seriler Kutusu -->
@@ -282,11 +276,11 @@
                                 <i class="fa-solid fa-crown"></i>
                             </div>
                             <div>
-                                <h3 class="font-bold text-white text-base leading-tight">Haftanın En İyileri</h3>
-                                <p class="text-[11px] text-slate-400">En çok okunan ilk 5 seri</p>
+                                <h3 class="font-bold text-white text-base leading-tight">Son Güncellenenler</h3>
+                                <p class="text-[11px] text-slate-400">En son bölüm eklenen 5 seri</p>
                             </div>
                         </div>
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded">Top 5</span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded">Yeni</span>
                     </div>
 
                     <div id="topSidebarList" class="space-y-3">
@@ -320,7 +314,7 @@
             </div>
             <div class="flex items-center gap-5">
                 <a href="#" onclick="resetAllFilters(); return false;" class="hover:text-white transition-colors">Kütüphane</a>
-                <a href="#" onclick="quickFilterPopular(); return false;" class="hover:text-white transition-colors">Popüler Seriler</a>
+                <a href="#" onclick="quickFilterPopular(); return false;" class="hover:text-white transition-colors">Son Güncellenenler</a>
                 <a href="#" onclick="toggleFavoritesFilter(); return false;" class="hover:text-white transition-colors">Favorilerim</a>
             </div>
         </div>
@@ -426,7 +420,11 @@
         // 1. MANGA VERİTABANI (Zengin Türkçe İçerik & Özel SVG Kapak Parametreleri)
         let MANGA_DATA = [];
         const favoriteNames = JSON.parse(localStorage.getItem("manga_series_favorites") || "[]");
-        const GENRES = ["Tümü", "Aksiyon", "Fantastik", "Bilim Kurgu", "Dram", "Romantik", "Gizem"];
+        let GENRES = ["Tümü"];
+        const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || "") ?? fallback; } catch { return fallback; } };
+        const writeJSON = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+        const progress = readJSON("manga_progress", {});
+        const readChapters = new Set(readJSON("manga_read", []));
 
         // 2. UYGULAMA DURUMU (STATE)
         let state = {
@@ -490,23 +488,36 @@
 
         // 6. FİLTRELEME & SIRALAMA FONKSİYONLARI
         function renderGenrePills() {
+            GENRES = ["Tümü", ...new Set(MANGA_DATA.flatMap(manga => manga.genres))];
+            if (!GENRES.includes(state.selectedGenre)) state.selectedGenre = "Tümü";
             const container = document.getElementById("genrePillsContainer");
-            container.innerHTML = GENRES.map(genre => {
+            container.innerHTML = GENRES.map((genre, index) => {
                 const isActive = state.selectedGenre === genre;
                 return `
                     <button 
-                        onclick="selectGenre('${genre}')"
+                        data-genre-index="${index}"
                         class="px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                             isActive 
                             ? "bg-kuro-accent text-white shadow-md shadow-rose-600/25" 
                             : "bg-kuro-800 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700/70"
                         }"
                     >
-                        ${genre}
+                        ${escapeText(genre)}
                     </button>
                 `;
             }).join("");
+            container.hidden = GENRES.length < 2;
+            document.getElementById("genreMenuItems").innerHTML = GENRES.map((genre, index) => `
+                <button data-genre-index="${index}" data-nav="1" class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-rose-600/20 hover:text-rose-400">${index === 0 ? "Tüm Türler" : escapeText(genre)}</button>
+            `).join("");
         }
+        document.addEventListener("click", event => {
+            const button = event.target.closest("[data-genre-index]");
+            if (!button) return;
+            const genre = GENRES[Number(button.dataset.genreIndex)];
+            if (genre === undefined) return;
+            if (button.dataset.nav) selectGenreFromNav(genre); else selectGenre(genre);
+        });
 
         function selectGenre(genre) {
             state.selectedGenre = genre;
@@ -601,14 +612,16 @@
                 const matchesFav = !state.onlyFavorites || state.favorites.includes(manga.id);
                 const matchesSearch = !state.searchQuery || 
                     manga.title.toLowerCase().includes(state.searchQuery) ||
-                    manga.author.toLowerCase().includes(state.searchQuery) ||
+                    (manga.author || "").toLowerCase().includes(state.searchQuery) ||
+                    (manga.altTitle || "").toLowerCase().includes(state.searchQuery) ||
                     manga.genres.some(g => g.toLowerCase().includes(state.searchQuery));
                 return matchesGenre && matchesFav && matchesSearch;
             });
 
             // Sıralama
             filtered.sort((a, b) => {
-                if (state.sortBy === "rating") return b.rating - a.rating;
+                if (state.sortBy === "alpha") return a.title.localeCompare(b.title, "tr");
+                if (state.sortBy === "chapters") return b.chapters.length - a.chapters.length;
                 if (state.sortBy === "newest") return b.addedOrder - a.addedOrder;
                 return b.popularity - a.popularity;
             });
@@ -640,8 +653,8 @@
                             
                             <!-- Üst Rozetler -->
                             <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
-                                <span class="px-2 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-amber-400 text-xs font-bold flex items-center gap-1 border border-white/10">
-                                    <i class="fa-solid fa-star text-[10px]"></i> —
+                                <span class="px-2 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-slate-100 text-xs font-bold flex items-center gap-1 border border-white/10">
+                                    <i class="fa-solid fa-layer-group text-[10px]"></i> ${manga.chapters.length}
                                 </span>
                                 
                                 <button 
@@ -664,7 +677,7 @@
                                     ? 'bg-sky-500/90 text-white' 
                                     : 'bg-emerald-500/90 text-slate-950'
                                 }">
-                                    ${manga.status}
+                                    ${escapeText(manga.status)}
                                 </span>
                             </div>
                         </div>
@@ -677,7 +690,7 @@
                                 </h3>
                                 <div class="flex flex-wrap gap-1 mt-1.5">
                                     ${manga.genres.slice(0, 2).map(g => `
-                                        <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-medium">${g}</span>
+                                        <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-medium">${escapeText(g)}</span>
                                     `).join("")}
                                 </div>
                             </div>
@@ -687,7 +700,7 @@
                                     Bölüm ${manga.latestChapter}
                                 </span>
                                 <span class="text-slate-400 text-[11px]">
-                                    <i class="fa-regular fa-clock mr-1"></i>${manga.updatedAt}
+                                    <i class="fa-regular fa-clock mr-1"></i>${escapeText(manga.updatedAt)}
                                 </span>
                             </div>
                         </div>
@@ -723,11 +736,9 @@
                                 ${escapeText(manga.title)}
                             </h4>
                             <p class="text-xs text-slate-400 truncate mt-0.5">
-                                ${manga.genres.join(" • ")}
+                                ${escapeText(manga.genres.join(" • ") || manga.status)}
                             </p>
                             <div class="flex items-center gap-2 mt-1 text-[11px]">
-                                <span class="text-amber-400 font-bold"><i class="fa-solid fa-star"></i> ${manga.rating}</span>
-                                <span class="text-slate-600">•</span>
                                 <span class="text-slate-300 font-medium">Bölüm ${manga.latestChapter}</span>
                             </div>
                         </div>
@@ -766,38 +777,36 @@
                             <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${
                                 manga.status === 'Tamamlandı' ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                             }">
-                                ${manga.status}
+                                ${escapeText(manga.status)}
                             </span>
-                            <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 text-xs font-bold border border-amber-500/25">
-                                <i class="fa-solid fa-star mr-1"></i>${manga.rating} / 10
+                            <span class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold border border-slate-700">
+                                <i class="fa-solid fa-layer-group mr-1"></i>${manga.chapters.length} bölüm
                             </span>
                         </div>
 
                         <div>
                             <h2 class="text-2xl sm:text-3xl font-black text-white">${escapeText(manga.title)}</h2>
-                            <p class="text-xs text-slate-400 mt-0.5">Orijinal Adı: ${manga.altTitle}</p>
+                            ${manga.altTitle ? `<p class="text-xs text-slate-400 mt-0.5">Orijinal Adı: ${escapeText(manga.altTitle)}</p>` : ""}
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-kuro-800/80 border border-slate-700/60 text-xs">
+                        ${(manga.author || manga.artist) ? `<div class="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-kuro-800/80 border border-slate-700/60 text-xs">
                             <div>
                                 <span class="text-slate-400 block">Yazar</span>
-                                <span class="text-white font-semibold">${manga.author}</span>
+                                <span class="text-white font-semibold">${escapeText(manga.author || "—")}</span>
                             </div>
                             <div>
                                 <span class="text-slate-400 block">Çizer</span>
-                                <span class="text-white font-semibold">${manga.artist}</span>
+                                <span class="text-white font-semibold">${escapeText(manga.artist || "—")}</span>
                             </div>
-                        </div>
+                        </div>` : ""}
 
                         <div class="flex flex-wrap gap-1.5">
                             ${manga.genres.map(g => `
-                                <span class="px-3 py-1 rounded-lg bg-slate-800 text-slate-200 text-xs font-medium border border-slate-700">${g}</span>
+                                <span class="px-3 py-1 rounded-lg bg-slate-800 text-slate-200 text-xs font-medium border border-slate-700">${escapeText(g)}</span>
                             `).join("")}
                         </div>
 
-                        <p class="text-sm text-slate-300 leading-relaxed">
-                            ${manga.synopsis}
-                        </p>
+                        ${manga.synopsis ? `<p class="text-sm text-slate-300 leading-relaxed whitespace-pre-line">${escapeText(manga.synopsis)}</p>` : ""}
 
                         <!-- Aksiyon Butonları -->
                         <div class="flex flex-wrap items-center gap-3 pt-2">
@@ -834,9 +843,9 @@
                                 <div class="min-w-0 pr-2">
                                     <div class="flex items-center gap-2">
                                         <span class="text-sm font-bold text-white group-hover:text-rose-400 transition-colors">Bölüm ${ch.number}</span>
-                                        <span class="text-[11px] text-slate-400 truncate">— ${ch.title}</span>
+                                        ${readChapters.has(ch.id) ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">Okundu</span>` : progress[ch.id] ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold">Devam: sayfa ${Number(progress[ch.id]) + 1}</span>` : ""}
                                     </div>
-                                    <span class="text-[11px] text-slate-500 block mt-0.5">${ch.date}</span>
+                                    <span class="text-[11px] text-slate-500 block mt-0.5">${escapeText(ch.date)}</span>
                                 </div>
                                 <span class="px-2.5 py-1 rounded-lg bg-slate-900 group-hover:bg-kuro-accent text-slate-300 group-hover:text-white text-xs font-semibold transition-colors shrink-0">
                                     Oku
@@ -876,8 +885,10 @@
             history.replaceState(null,"",seriesPath(manga.title)+"?bolum="+encodeURIComponent(selected.id));
             state.reader.seriesId = seriesId;
             state.reader.chapterNum = Number(chapterNum);
-            state.reader.currentPage = 0;
+            state.reader.chapterId = selected.id;
+            state.reader.currentPage = Math.min(Number(progress[selected.id] || 0), Math.max(0, state.reader.pages.length - 1));
             state.reader.totalPages = state.reader.pages.length;
+            saveProgress(selected.id, state.reader.currentPage, 0);
 
             // Varsa detay modalını gizle
             document.getElementById("seriesModal").classList.add("hidden");
@@ -894,12 +905,13 @@
             const dropdown = document.getElementById("chapterSelectDropdown");
             dropdown.innerHTML = sortedChapters.map(ch => `
                 <option value="${ch.number}" ${ch.number === state.reader.chapterNum ? "selected" : ""}>
-                    Bölüm ${ch.number}: ${ch.title}
+                    Bölüm ${ch.number}
                 </option>
             `).join("");
 
             updateChapterNavButtons(sortedChapters);
-            setReaderMode(record.format==="manhwa"?"webtoon":"single");
+            setReaderMode(record.format==="manhwa"?"webtoon":(localStorage.getItem("manga_mode")==="double"?"double":"single"), true);
+            if (record.format==="manhwa") restoreScroll(selected.id);
         }
 
         function closeReader() {
@@ -936,9 +948,10 @@
             openReader(state.reader.seriesId, Number(chapterNum));
         }
 
-        function setReaderMode(mode) {
+        function setReaderMode(mode, keepPage) {
+            if (mode !== "webtoon") { try { localStorage.setItem("manga_mode", mode); } catch {} }
             state.reader.mode = mode;
-            state.reader.currentPage = 0;
+            if (!keepPage) state.reader.currentPage = Math.min(state.reader.currentPage || 0, Math.max(0, state.reader.totalPages - 1));
 
             // Buton aktiflik stilleri
             const modes = {
@@ -967,10 +980,16 @@
 
             if (nextPage >= 0 && nextPage < totalPages) {
                 state.reader.currentPage = nextPage;
+                saveProgress(state.reader.chapterId, nextPage, totalPages);
                 renderReaderPages();
                 document.getElementById("readerCanvasArea").scrollTo({ top: 0, behavior: "smooth" });
             } else if (nextPage >= totalPages) {
-                showToast("Bu bölümün son sayfasındasınız.", "info");
+                saveProgress(state.reader.chapterId, totalPages - 1, totalPages);
+                const manga = MANGA_DATA.find(m => m.id === state.reader.seriesId);
+                const sorted = manga ? [...manga.chapters].sort((a, b) => a.number - b.number) : [];
+                const index = sorted.findIndex(c => c.number === state.reader.chapterNum);
+                if (index >= 0 && index < sorted.length - 1) changeChapter(1);
+                else showToast("Son bölümü bitirdin. Yeni bölümler eklenince burada olacak.", "info");
             }
         }
 
@@ -1041,6 +1060,34 @@
             mountReaderImages(canvasArea);
         }
 
+        // Webtoon: kaydırma konumunu hatırla
+        function restoreScroll(chapterId) {
+            const area = document.getElementById("readerCanvasArea");
+            const ratio = Number(progress["scroll:" + chapterId] || 0);
+            let tries = 0;
+            const apply = () => {
+                if (state.reader.chapterId !== chapterId) return;
+                area.scrollTo({ top: area.scrollHeight * ratio });
+                if (++tries < 6 && ratio > 0) setTimeout(apply, 400);
+            };
+            if (ratio > 0) setTimeout(apply, 300);
+            area.onscroll = () => {
+                clearTimeout(area._saver);
+                area._saver = setTimeout(() => {
+                    if (state.reader.mode !== "webtoon" || state.reader.chapterId !== chapterId) return;
+                    const max = area.scrollHeight - area.clientHeight;
+                    const at = max > 0 ? area.scrollTop / area.scrollHeight : 0;
+                    progress["scroll:" + chapterId] = Number(at.toFixed(4));
+                    if (max > 0 && area.scrollTop >= max - 40) {
+                        readChapters.add(chapterId);
+                        writeJSON("manga_read", [...readChapters].slice(-2000));
+                    }
+                    writeJSON("manga_progress", progress);
+                    writeJSON("manga_last", { chapterId, at: Date.now() });
+                }, 400);
+            };
+        }
+
         // Klavye Ok Tuşları ve ESC Desteği
         document.addEventListener("keydown", (e) => {
             const readerOpen = !document.getElementById("readerModal").classList.contains("hidden");
@@ -1053,12 +1100,13 @@
             }
 
             if (readerOpen && state.reader.mode !== "webtoon") {
-                if (e.key === "ArrowRight") {
-                    changePage(1);
-                } else if (e.key === "ArrowLeft") {
-                    changePage(-1);
+                if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+                    e.preventDefault(); changePage(1);
+                } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+                    e.preventDefault(); changePage(-1);
                 }
             }
+            if (readerOpen && (e.key === "]" || e.key === "[")) changeChapter(e.key === "]" ? 1 : -1);
         });
 
         // 10. TOAST BİLDİRİM SİSTEMİ

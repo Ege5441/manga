@@ -17,5 +17,11 @@ export function validLogin(input) {
 }
 export function sessionCookie(active) {
   const value=(Date.now()+ttl*1000)+'.'+randomBytes(24).toString('hex');
-  return 'manga_session='+(active?value+'.'+sign(value):'')+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+(active?ttl:0);
+  const secure=process.env.MANGA_LOCAL_BLOB_DIR?'':' Secure;';
+  return 'manga_session='+(active?value+'.'+sign(value):'')+'; Path=/; HttpOnly;'+secure+' SameSite=Strict; Max-Age='+(active?ttl:0);
+}
+// Yerel geliştirmede http kaynağına da izin verilir; üretimde yalnızca https.
+export function sameOrigin(req) {
+  const origin=req.headers.origin,host=req.headers.host;
+  return origin==='https://'+host || (!!process.env.MANGA_LOCAL_BLOB_DIR && origin==='http://'+host);
 }

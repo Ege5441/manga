@@ -255,29 +255,37 @@ function balloonBox(canvas,box){
  for(let row=top;row<bottom;row++){left=Math.max(left,min[row]);right=Math.min(right,max[row]);}
  return {x:x+left+4,right:x+right-3,y:y+top+3,bottom:y+bottom-3};
 }
-function uniformBackground(canvas,box) {
+function uniformColor(canvas,box) {
   const ctx=canvas.getContext('2d');
-  if(box.x<3||box.y<3||box.right+3>=canvas.width||box.bottom+3>=canvas.height)return false;
   const samples=[];
+  const add=(x,y)=>{
+    if(x>=0&&x<canvas.width&&y>=0&&y<canvas.height)samples.push(ctx.getImageData(x,y,1,1).data);
+  };
   for(const fraction of [.08,.24,.5,.76,.92]){
     const x=Math.round(box.x+(box.right-box.x)*fraction);
     const y=Math.round(box.y+(box.bottom-box.y)*fraction);
     for(const [column,row] of [[x,box.y-3],[x,box.bottom+3],[box.x-3,y],[box.right+3,y]])
-      samples.push(ctx.getImageData(column,row,1,1).data);
+      add(column,row);
   }
+  if(samples.length<15)return null;
   const middle=[0,1,2].map(channel=>samples.map(color=>color[channel]).sort((a,b)=>a-b)[samples.length>>1]);
-  return samples.filter(color=>middle.every((value,i)=>Math.abs(value-color[i])<38)).length>=17;
+  return samples.filter(color=>middle.every((value,i)=>Math.abs(value-color[i])<38)).length>=Math.ceil(samples.length*.85)?middle:null;
+}
+function uniformBackground(canvas,box) {
+  return !!uniformColor(canvas,box);
 }
 function paintText(canvas,placements) {
   const ctx=canvas.getContext("2d");
   const missed=[];
-  for (const {box,tr,fit} of placements) {
+  for (const {box,tr,fit,solid} of placements) {
     const width=box.right-box.x, height=box.bottom-box.y;
-    const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
-    const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
-    const paint=ctx.createImageData(width,height);
+    const color=solid||null;
+    const left=color?null:ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
+    const right=color?null:ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
+    const paint=color?null:ctx.createImageData(width,height);
     let light=0;
-    for(let y=0;y<height;y++) {
+    if(color)light=(color[0]*.2126+color[1]*.7152+color[2]*.0722)*width*height;
+    else for(let y=0;y<height;y++) {
       const index=y*4;
       for(let x=0;x<width;x++) {
         const pos=(y*width+x)*4;
@@ -293,7 +301,9 @@ function paintText(canvas,placements) {
     if(original) {
       for(let i=0;i<original.length;i+=4) {
         const red=original[i],green=original[i+1],blue=original[i+2];
-        const difference=Math.abs(red-paint.data[i])+Math.abs(green-paint.data[i+1])+Math.abs(blue-paint.data[i+2]);
+        const difference=color?
+          Math.abs(red-color[0])+Math.abs(green-color[1])+Math.abs(blue-color[2]):
+          Math.abs(red-paint.data[i])+Math.abs(green-paint.data[i+1])+Math.abs(blue-paint.data[i+2]);
         if(difference<95)continue;
         const key=[red,green,blue].map(value=>Math.round(value/24)*24).join(',');
         const sample=ink.get(key)||{count:0,color:'rgb('+red+','+green+','+blue+')'};
@@ -315,7 +325,10 @@ function paintText(canvas,placements) {
       if(lines.length*size*1.13<=textHeight && lines.every(line=>ctx.measureText(line).width<=textWidth)) break;
     }
     if(size<8){missed.push(tr);continue;}
-    if(fit){ctx.fillStyle='#fff';ctx.fillRect(box.x,box.y,width,height);}else ctx.putImageData(paint,box.x,box.y);
+    if(color||fit){
+      ctx.fillStyle=color?'rgb('+color.join(',')+')':'#fff';
+      ctx.fillRect(box.x,box.y,width,height);
+    }else ctx.putImageData(paint,box.x,box.y);
     const originalInk=[...ink.values()].sort((a,b)=>b.count-a.count)[0];
     ctx.fillStyle=originalInk?.color||(light/(width*height)>145?'#151515':'#fff');
     ctx.textAlign='center';
@@ -328,8 +341,8 @@ const $ = id => document.getElementById(id);
 
 async function api(path,method='GET',body) {
   const response=await fetch("/api/manga?route="+encodeURIComponent(path.slice(5)),{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
-  const value=await response.json();
-  if(!response.ok) throw Error(value.error);
+  const value=await response.json().catch(()=>null);
+  if(!response.ok||!value)throw Error(value?.error||'Sunucu isteği tamamlayamadı (HTTP '+response.status+').');
   return value;
 }
 function dataURL(blob) {
@@ -340,43 +353,62 @@ function dataURL(blob) {
     file.readAsDataURL(blob);
   });
 }
+const uploadedImages=new WeakMap();
+async function uploadPage(chapterId,page){
+  if(typeof page.blob==='string'&&page.pathname)return page;
+  const original=page.blob;
+  const cache=uploadedImages.get(original)||new Map();
+  const cached=cache.get(chapterId);
+  if(cached)return {number:page.number,missing:page.missing,pathname:cached.pathname,
+    review:scaledReview(page.review,cached.sx,cached.sy)};
+
+  let img=original;
+  let sx=1,sy=1;
+  if(img.size>2900000){
+    const bitmap=await createImageBitmap(img);
+    const canvas=document.createElement('canvas');
+    try{
+      for(const scale of [1,.8,.6,.4]){
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+        canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+        canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+        img=await encode(canvas,.85);
+        if(img.size<=2900000)break;
+      }
+      sx=canvas.width/bitmap.width;sy=canvas.height/bitmap.height;
+    }finally{bitmap.close();canvas.width=canvas.height=0;}
+  }
+  if(img.size>2900000)throw Error('Sayfa '+page.number+' çok büyük.');
+  $('status').textContent='Sayfa '+page.number+' yükleniyor…';
+  const {pathname}=await api('/api/image','POST',{id:chapterId,type:img.type,data:(await dataURL(img)).split(',')[1]});
+  cache.set(chapterId,{pathname,sx,sy});
+  uploadedImages.set(original,cache);
+  return {number:page.number,missing:page.missing,pathname,review:scaledReview(page.review,sx,sy)};
+}
 async function database(_mode,action) {
   return action({
     getAll:()=>api('/api/chapters'),
     async put(chapter) {
       const pages=[];
-async function uploadPage(page){
- if(typeof page.blob==='string' && page.pathname){return page;}
- let img=page.blob;
- let review=page.review;
- if(img.size>2900000){
-  const bitmap=await createImageBitmap(img);
-  const canvas=document.createElement('canvas');
-  try{
-   for(const scale of [1,.8,.6,.4]){
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-    img=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel sıkıştırılamadı.')),'image/webp',.85));
-    if(img.size<=2900000)break;
-   }
-   const sx=canvas.width/bitmap.width,sy=canvas.height/bitmap.height;
-   review=review?.map(entry=>{
-    if(!entry.box)return entry;
-    const {x,y,right,bottom}=entry.box;
-    return {...entry,box:{x:Math.floor(x*sx),y:Math.floor(y*sy),right:Math.ceil(right*sx),bottom:Math.ceil(bottom*sy)}};
-   });
-  }finally{bitmap.close();canvas.width=canvas.height=0;}
- }
- if(img.size>2900000)throw Error('Sayfa '+page.number+' çok büyük.');
- $('status').textContent='Sayfa '+page.number+' yükleniyor…';
- const {pathname}=await api('/api/image','POST',{id:chapter.id,type:img.type,data:(await dataURL(img)).split(',')[1]});
- return {number:page.number,missing:page.missing,pathname,review};
-}
-for(let i=0;i<chapter.pages.length;i+=3)pages.push(...await Promise.all(chapter.pages.slice(i,i+3).map(uploadPage)));
-      const coverPath=chapter.coverFile?(await uploadPage({number:'kapak',blob:chapter.coverFile})).pathname:undefined;
+      for(let i=0;i<chapter.pages.length;i+=3){
+        const uploads=await Promise.allSettled(chapter.pages.slice(i,i+3).map(page=>uploadPage(chapter.id,page)));
+        for(const result of uploads){
+          if(result.status==='rejected')throw result.reason;
+          pages.push(result.value);
+        }
+      }
+      const coverPath=chapter.coverFile?(await uploadPage(chapter.id,{number:'kapak',blob:chapter.coverFile})).pathname:undefined;
       const {coverFile,...metadata}=chapter;
       return api('/api/chapters','POST',{...metadata,pages,coverPath});
     }
+  });
+}
+function scaledReview(review,sx,sy) {
+  if(sx===1&&sy===1)return review;
+  return review?.map(entry=>{
+    if(!entry.box)return entry;
+    const {x,y,right,bottom}=entry.box;
+    return {...entry,box:{x:Math.floor(x*sx),y:Math.floor(y*sy),right:Math.ceil(right*sx),bottom:Math.ceil(bottom*sy)}};
   });
 }
 $('search').oninput=()=>home();
@@ -414,6 +446,11 @@ $('logout').onclick=async()=>{
 };
 api('/api/session').then(value=>setAdmin(value.admin)).catch(()=>setAdmin(false));
 let chapters = [], current = null;
+function updateCatalogChapter(chapter) {
+  const {id,name,number,format}=chapter;
+  const entry={id,name,number,format,cover:chapter.cover||chapter.pages[0]?.blob,customCover:!!chapter.cover};
+  chapters=[entry,...chapters.filter(old=>old.id!==id)];
+}
 let urls = [];
 const seriesKey = name => name.trim().normalize().toLocaleLowerCase('tr');
 function item(tag,text,parent) {
@@ -545,6 +582,7 @@ function showChapter(chapter) {
       item('summary','İncelenecek metinler ('+page.missing.length+')',notes);
       for(const text of page.missing)item('p',text,notes);
     }
+    if(page.audit?.length&&page.originalBlob)addAuditEditor(chapter,index,section,image,barLabel,save,edit);
     edit.onclick=()=>editBalloon(chapter,index,image,section,edit,barLabel);
   }
   const numbers=[...new Set([...frames.keys(),...chapter.unavailable])].sort((a,b)=>a-b);
@@ -600,10 +638,11 @@ function showChapter(chapter) {
 async function editBalloon(chapter,index,image,section,edit,barLabel) {
   if (edit.disabled) return;
   edit.disabled=true;
+  section.setAttribute('aria-busy','true');
   const page=chapter.pages[index];
   try {
     const bitmap=await createImageBitmap(typeof page.blob==="string"?await (await fetch(page.blob)).blob():page.blob);
-    if(current!==chapter || !image.isConnected){bitmap.close();return;}
+    if(current!==chapter || !image.isConnected){bitmap.close();section.removeAttribute('aria-busy');return;}
     const canvas=document.createElement('canvas');
     canvas.width=bitmap.width;canvas.height=bitmap.height;
     const ctx=canvas.getContext('2d');
@@ -642,22 +681,38 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
       start=null;
       panel.lastElementChild.textContent='Alan seçildi. Türkçe metni girip kaydet.';
     };
-    cancel.onclick=()=>{panel.remove();canvas.remove();picture.hidden=false;edit.disabled=false;};
+    const closeEditor=()=>{panel.remove();canvas.remove();picture.hidden=false;edit.disabled=false;section.removeAttribute('aria-busy');};
+    cancel.onclick=closeEditor;
     apply.onclick=async()=>{
       if(!box || box.x<0 || box.y<0 || box.right>canvas.width || box.bottom>canvas.height ||
         box.right-box.x<8 || box.bottom-box.y<8 || !field.value.trim()) {
         panel.lastElementChild.textContent='Bir alan seç ve Türkçe metni gir.';
         return;
       }
-      apply.disabled=true;
-      if(paintText(canvas,[{box,tr:field.value.trim()}]).length){panel.lastElementChild.textContent='Metin seçili alana sığmadı. Daha geniş bir alan seç.';apply.disabled=false;return;}
+      panel.inert=true;
+      canvas.style.pointerEvents='none';
+      const output=document.createElement('canvas');
       try {
-        const blob=await encode(canvas);
+        output.width=canvas.width;
+        output.height=canvas.height;
+        output.getContext('2d').drawImage(canvas,0,0);
+        if(paintText(output,[{box,tr:field.value.trim()}]).length){
+          panel.lastElementChild.textContent='Metin seçili alana sığmadı. Daha geniş bir alan seç.';
+          return;
+        }
+        const blob=await encode(output);
         const pages=chapter.pages.map((old,i)=>i!==index?old:{...old,blob,missing:old.missing.filter((_,i)=>select.value===''||i!==Number(select.value)),review:old.review?.filter((_,i)=>select.value===''||i!==Number(select.value))});
+        if(page.audit){
+          const selected=select.value===''?null:page.review?.[Number(select.value)];
+          const updatedEntry={...selected,box,fit:null,text:selected?.text||'',tr:field.value.trim(),
+            reason:'Elle yerleştirildi',readable:true,safe:true};
+          pages[index].audit=page.audit.includes(selected)?
+            page.audit.map(entry=>entry===selected?updatedEntry:entry):[...page.audit,updatedEntry];
+        }
         const updated={...chapter,pages,replace:true};
         if(chapter.pages.some(page=>typeof page.blob!=='string')){
           chapter.pages=pages;
-          cancel.click();
+          closeEditor();
           const url=URL.createObjectURL(blob);
           urls.push(url);
           MangaPictures.mount(image,url);
@@ -669,20 +724,27 @@ async function editBalloon(chapter,index,image,section,edit,barLabel) {
           if(pages[index].missing.length)item('small',pages[index].missing.join(' / '),section).className='unmatched';
           return;
         }
-        await database('readwrite',store=>store.put(updated));
-        chapters=chapters.map(old=>old.id===updated.id?updated:old);
-        showChapter(await api("/api/chapters/"+updated.id));
+        const {chapter:saved}=await database('readwrite',store=>store.put(updated));
+        updateCatalogChapter(saved);
+        if(panel.isConnected)showChapter(saved);
       } catch(error) {
         panel.lastElementChild.textContent='Kaydedilemedi · '+error.message;
-        apply.disabled=false;
+      } finally {
+        output.width=output.height=0;
+        panel.inert=false;
+        canvas.style.pointerEvents='';
       }
     };
-  } catch(error) {edit.disabled=false; $('status').textContent=error.message;}
+  } catch(error) {
+    edit.disabled=false;
+    section.removeAttribute('aria-busy');
+    item('p',error.message,section).setAttribute('role','status');
+  }
 }
 
-function encode(canvas) {
+function encode(canvas,quality=.94) {
   const type=Math.max(canvas.width,canvas.height)>16383?'image/jpeg':'image/webp';
-  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),type,.94));
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Görsel kaydedilemedi.')),type,quality));
 }
 const prototypeNormalize = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 function prototypeSimilarity(a, b) {
@@ -739,15 +801,14 @@ function prototypeMatchWords(words, needle, start) {
   return best;
 }
 
-function prototypeLetter(canvas, entries, words) {
-  const ctx = canvas.getContext('2d');
+function prototypeRegions(canvas, entries, words) {
   let cursor = 0;
   const placements = [];
   const missing = [];
   for (const entry of entries) {
     const [en,tr] = entry.split('|');
     const match = prototypeMatchWords(words,en,cursor);
-    if (!match) {missing.push(tr); continue;}
+    if (!match) {missing.push({text:en,tr,reason:"Hazır çeviri için metin bölgesi bulunamadı."}); continue;}
     const group = words.slice(match.start,match.end);
     cursor = match.end;
     const box = {
@@ -756,46 +817,10 @@ function prototypeLetter(canvas, entries, words) {
       right:Math.min(canvas.width,Math.max(...group.map(w=>w.x1))+3),
       bottom:Math.min(canvas.height,Math.max(...group.map(w=>w.y1))+3)
     };
-    placements.push({box,tr});
+    placements.push({box,tr,text:en});
   }
-  const regions=MangaTranslate.identify(placements.map(entry=>({...entry,kind:balloonBox(canvas,entry.box)?'balloon':'text'})));
-  for (const {box,tr} of regions) {
-    const width=box.right-box.x, height=box.bottom-box.y;
-    const left=ctx.getImageData(Math.max(0,box.x-5),box.y,1,height).data;
-    const right=ctx.getImageData(Math.min(canvas.width-1,box.right+4),box.y,1,height).data;
-    const paint=ctx.createImageData(width,height);
-    let light=0;
-    for(let y=0;y<height;y++) {
-      const index=y*4;
-      for(let x=0;x<width;x++) {
-        const pos=(y*width+x)*4;
-        for(let c=0;c<3;c++) paint.data[pos+c]=(left[index+c]*(width-x)+right[index+c]*x)/width;
-        paint.data[pos+3]=255;
-        light+=paint.data[pos]*.2126+paint.data[pos+1]*.7152+paint.data[pos+2]*.0722;
-      }
-    }
-    ctx.putImageData(paint,box.x,box.y);
-    let lines,size;
-    for (size=Math.min(34,Math.floor(height*.8));size>=8;size--) {
-      ctx.font='700 '+size+'px Arial, sans-serif';
-      lines=[];
-      let line='';
-      for(const word of tr.split(' ')) {
-        const next=line ? line+' '+word : word;
-        if(line && ctx.measureText(next).width>width) {lines.push(line);line=word;}
-        else line=next;
-      }
-      if(line) lines.push(line);
-      if(lines.length*size*1.13<=height && lines.every(line=>ctx.measureText(line).width<=width)) break;
-    }
-    ctx.fillStyle=light/(width*height)>145?'#151515':'#fff';
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],box.x+width/2,box.y+height/2+(i-(lines.length-1)/2)*size*1.13,width);
-  }
-  return missing;
+  return {placements,missing};
 }
-
 
 const preparedPages='78a4b1 7aca6b 7353ee f58c38 45db54 35e3f7 17ae2e a86acd cb564a f82709 7b0c29 f29438'.split(' ');
 function preparedPage(urls) {
@@ -813,6 +838,163 @@ function until(promise,signal) {
     else signal.addEventListener('abort',abort,{once:true});
     promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
   });
+}
+
+function addAuditEditor(chapter,index,section,image,barLabel,download,drawButton) {
+  const audit=item('details','',section);
+  audit.dataset.admin='';
+  audit.hidden=!admin;
+  const summary=item('summary','OCR ve çeviri kontrolü',audit);
+  const status=item('p','',audit);
+  status.setAttribute('role','status');
+  const original=item('a','Özgün sayfayı aç',audit);
+  original.href=URL.createObjectURL(chapter.pages[index].originalBlob);
+  original.target='_blank';
+  original.rel='noopener noreferrer';
+  urls.push(original.href);
+  const rows=item('div','',audit);
+  const apply=item('button','Bu sayfayı yeniden oluştur',audit);
+  let fields=[];
+  let working=false;
+  let renderedPage=chapter.pages[index];
+  const markDirty=()=>audit.toggleAttribute('data-unapplied',fields.some(({entry,source,target})=>
+    source&&(source.value.trim()!==entry.text.trim()||target.value.trim()!==(entry.tr||'').trim())));
+
+  function render(){
+    const page=chapter.pages[index];
+    renderedPage=page;
+    summary.textContent='OCR ve çeviri kontrolü ('+page.audit.length+')';
+    rows.replaceChildren();
+    fields=page.audit.map((entry,i)=>{
+      const row=item('div','',rows);
+      item('strong',(entry.id?entry.id+' · ':'')+entry.reason,row);
+      if(entry.raw)item('small','İlk OCR: '+entry.raw,row);
+      if(!entry.box){
+        item('p',entry.text||entry.tr,row);
+        return {entry};
+      }
+      const label=item('label','İngilizce metin',row);
+      const source=item('textarea','',label);
+      source.value=entry.text;
+      source.maxLength=800;
+      const targetLabel=item('label','Türkçe metin',row);
+      const target=item('textarea','',targetLabel);
+      target.value=entry.tr||'';
+      target.maxLength=2000;
+      source.oninput=()=>{target.value=source.value===entry.text?(entry.tr||''):'';};
+      source.addEventListener('input',markDirty);
+      target.addEventListener('input',markDirty);
+      const retr=item('button','Bu alanı çevir',row);
+      retr.type='button';
+      retr.onclick=async()=>{
+        if(working||!source.value.trim()||!entry.id)return;
+        const text=source.value.trim();
+        const signal=AbortSignal.timeout(32000);
+        working=true;
+        audit.setAttribute('aria-busy','true');
+        retr.disabled=true;
+        apply.disabled=true;
+        status.textContent=entry.id+' çevriliyor…';
+        const model=canTranslate?until(Promise.resolve().then(()=>window.Translator.create({sourceLanguage:'en',targetLanguage:'tr',signal})),signal)
+          .catch(()=>null):Promise.resolve(null);
+        let browser=null;
+        try {
+          const server=await MangaTranslate.serverAvailable(signal).catch(()=>false);
+          if(!server)browser=await model;
+          let errorText='';
+          const state={server,browser,signal,onError:error=>{errorText=error.message;}};
+          const [result]=await MangaTranslate.translate([{id:entry.id,text}],state);
+          if(source.value.trim()!==text){status.textContent='İngilizce metin değişti. Çeviriyi tekrar çalıştır.';return;}
+          if(!result.tr)throw Error(errorText||'Türkçe çeviri alınamadı. Türkçe alanını elle doldurabilirsin.');
+          target.value=result.tr;
+          markDirty();
+          status.textContent=entry.id+' hazır. Sayfayı yeniden oluşturduğunda görsele yazılacak.';
+        }catch(error){status.textContent=error.message;}
+        finally {
+          model.then(value=>value?.destroy()).catch(()=>{});
+          working=false;
+          audit.removeAttribute('aria-busy');
+          retr.disabled=false;
+          apply.disabled=false;
+        }
+      };
+      return {entry,source,target};
+    });
+    markDirty();
+  }
+  render();
+  apply.onclick=async()=>{
+    const page=chapter.pages[index];
+    if(working||drawButton.disabled)return;
+    if(page!==renderedPage){
+      render();
+      status.textContent='Sayfa elle değişti. Metin alanları son kayda göre yenilendi.';
+      return;
+    }
+    const planned=fields.map(({entry,source,target})=>!source?entry:{
+      ...entry,text:source.value.trim(),tr:target.value.trim(),readable:!!(source.value.trim()||target.value.trim())
+    });
+    apply.disabled=drawButton.disabled=true;
+    audit.setAttribute('aria-busy','true');
+    for(const button of rows.querySelectorAll('button'))button.disabled=true;
+    const canvas=document.createElement('canvas');
+    try {
+      const bitmap=await createImageBitmap(page.originalBlob);
+      try {
+        canvas.width=bitmap.width;canvas.height=bitmap.height;
+        canvas.getContext('2d',{willReadFrequently:true}).drawImage(bitmap,0,0);
+      }finally{bitmap.close();}
+      const result=placePageRegions(canvas,planned);
+      const blob=result.changed?await encode(canvas):page.originalBlob;
+      if(!section.isConnected||current!==chapter)return;
+      chapter.pages[index]={...page,blob,audit:result.audit,review:result.review,missing:result.review.map(issueLabel)};
+      const url=URL.createObjectURL(blob);
+      urls.push(url);
+      MangaPictures.mount(image,url);
+      download.href=url;
+      download.download='sayfa-'+page.number+({'image/webp':'.webp','image/jpeg':'.jpg','image/png':'.png'}[blob.type]||'.img');
+      barLabel.textContent='Sayfa '+page.number+' · '+result.review.length+' metin kaldı';
+      section.querySelector('.unmatched')?.remove();
+      render();
+      status.textContent=result.changed+' metin özgün görsele yerleştirildi. '+result.review.length+' alan inceleme bekliyor.';
+    }catch(error){status.textContent=error.message;}
+    finally {
+      canvas.width=canvas.height=0;
+      apply.disabled=drawButton.disabled=false;
+      audit.removeAttribute('aria-busy');
+      for(const button of rows.querySelectorAll('button'))button.disabled=false;
+    }
+  };
+}
+
+function issueLabel({id,tr,text,reason}) {
+  return (id?id+' · ':'')+(tr&&text?tr+' · '+text:tr||text||'Okunamayan metin bölgesi')+(reason?' · '+reason:'');
+}
+
+function joinBalloonLines(canvas,first,second) {
+  if(!first?.readable||!second.readable||!first.fit||!second.fit)return null;
+  const a=first.box,b=second.box;
+  const gap=b.y-a.bottom;
+  const size=Math.min(a.bottom-a.y,b.bottom-b.y);
+  const shared=MangaOCR.intersection(first.fit,second.fit);
+  if(gap<-6||gap>size*.8||shared<Math.min(MangaOCR.area(first.fit),MangaOCR.area(second.fit))*.65)return null;
+  const box={x:Math.min(a.x,b.x),y:a.y,right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)};
+  const fit=balloonBox(canvas,box);
+  if(!fit)return null;
+  return {...first,box,fit,text:first.text.replace(/([A-Za-z])-$/,'$1')+
+    (/[A-Za-z]-$/.test(first.text)?'':' ')+second.text,
+    raw:[first.raw,second.raw].filter(Boolean).join(' ')||undefined};
+}
+
+async function openOCRWorker(signal) {
+  const setup=Promise.resolve().then(()=>window.Tesseract.createWorker('eng',1,{
+    workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr'
+  }));
+  try {return await until(setup,AbortSignal.any([signal,AbortSignal.timeout(20000)]));}
+  catch(error){
+    setup.then(late=>late.terminate()).catch(()=>{});
+    throw error;
+  }
 }
 
 const canTranslate=typeof window.Translator?.create==='function';
@@ -842,47 +1024,77 @@ async function processPage(worker,bitmap,entries,translation,format,signal,onSlo
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   try {
     ctx.drawImage(bitmap,0,0);
-    const timer=AbortSignal.timeout(14000);
+    const timer=AbortSignal.timeout(24000);
     const ocrSignal=AbortSignal.any([signal,timer]);
     async function ocr(promise){
       try{return await until(promise,ocrSignal);}
       catch(error){
-        if(timer.aborted){onSlowOCR();throw Error('OCR bu sayfada zaman sınırına ulaştı.');}
+        if(timer.aborted){await onSlowOCR();throw Error('OCR bu sayfada zaman sınırına ulaştı.');}
         throw error;
       }
     }
+    let scanned,unmatched=[];
     if(entries.length){
       const words=await ocr(prototypeReadWords(worker,canvas,ocrSignal));
-      const missing=prototypeLetter(canvas,entries,words);
-      return {rendered:missing.length<entries.length?await encode(canvas):null,review:missing.map(tr=>({tr,text:''}))};
+      const {placements,missing}=prototypeRegions(canvas,entries,words);
+      scanned={groups:placements,review:[]};
+      unmatched=missing;
+    }else{
+      scanned=await ocr(MangaOCR.scan(worker,canvas,window.Tesseract.PSM,ocrSignal,{rightToLeft:format==='manga'}));
     }
-    const scanned=await ocr(MangaOCR.scan(worker,canvas,window.Tesseract.PSM,ocrSignal,{rightToLeft:format==='manga'}));
     const classify=entry=>{
       const fit=balloonBox(canvas,entry.box);
-      return {...entry,fit,kind:entry.region?.kind||(fit?'balloon':'text')};
+      return {...entry,fit,kind:entry.region?.kind||(fit?'balloon':'text'),safe:!!fit||uniformBackground(canvas,entry.box)};
     };
     const detected=[
       ...scanned.groups.map(entry=>({...classify(entry),readable:true})),
       ...scanned.review.map(classify)
     ].sort((a,b)=>MangaOCR.readingOrder(a,b,format==='manga'));
-    const regions=MangaTranslate.identify(detected);
-    const translated=await MangaTranslate.translate(regions.filter(entry=>entry.readable),translation);
+    const grouped=[];
+    for(const entry of detected){
+      const merged=entries.length?null:joinBalloonLines(canvas,grouped.at(-1),entry);
+      if(merged)grouped[grouped.length-1]=merged;
+      else grouped.push(entry);
+    }
+    const regions=MangaTranslate.identify(grouped);
+    const translated=entries.length?regions:await MangaTranslate.translate(regions.filter(entry=>entry.readable&&entry.safe),translation);
     const byId=new Map(translated.map(({id,tr})=>[id,tr]));
-    const review=[];
-    const planned=[];
-    for(const {id,box,fit,text} of regions){
-      const edit={id,box,fit,text,tr:byId.get(id)||''};
-      if(edit.tr && (fit||uniformBackground(canvas,box)) &&
-        !planned.some(other=>MangaOCR.intersection(other.fit||other.box,fit||box)>0))planned.push(edit);
-      else review.push(edit);
-    }
-    let changed=0;
-    for(const edit of planned){
-      if(paintText(canvas,[edit]).length)review.push(edit);
-      else changed++;
-    }
-    return {rendered:changed?await encode(canvas):null,review};
+    const {changed,review,audit}=placePageRegions(canvas,[...unmatched,...regions.map(entry=>({...entry,tr:byId.get(entry.id)||''}))]);
+    return {rendered:changed?await encode(canvas):null,review,audit};
   } finally {canvas.width=canvas.height=0;}
+}
+
+function placePageRegions(canvas,regions) {
+    const review=[];
+    const audit=[];
+    const planned=[];
+    const colors=new Map(regions.filter(entry=>entry.box&&entry.safe&&entry.tr)
+      .map(entry=>[entry.box,uniformColor(canvas,entry.box)]));
+    const occupied=(a,b)=>{
+      const first=a.fit||a.box,second=b.fit||b.box;
+      return MangaOCR.intersection(first,second)>0||MangaOCR.intersection(a.box,b.box)>0||
+        MangaOCR.intersection(first,b.box)>0||MangaOCR.intersection(a.box,second)>0;
+    };
+    let changed=0;
+    for(const {id,box,fit,text,raw,readable,safe,tr,reason:previousReason} of regions){
+      let edit={id,box,fit,text,raw,tr,readable,safe};
+      let reason;
+      if(!box)reason=previousReason||'Metin bölgesi bulunamadı';
+      else if(!readable)reason='OCR kontrolü gerekiyor';
+      else if(!safe)reason='Arka plan güvenle temizlenemedi';
+      else if(!edit.tr)reason='Türkçe çeviri alınamadı';
+      else {
+        const solid=colors.get(box);
+        if(fit&&solid&&planned.some(other=>occupied(other,edit)))edit={...edit,fit:null};
+        if(planned.some(other=>occupied(other,edit)))reason='Başka bir metin alanıyla kesişiyor';
+        else if(paintText(canvas,[{...edit,solid}]).length)reason='Türkçe metin alana sığmadı';
+        else {planned.push(edit);changed++;}
+      }
+      const result={...edit,reason:reason||'Görsele yerleştirildi'};
+      audit.push(result);
+      if(reason)review.push(result);
+    }
+    return {changed,review,audit};
 }
 
 async function createChapter(event) {
@@ -911,6 +1123,7 @@ async function createChapter(event) {
       .catch(()=>null).finally(()=>clearTimeout(modelTimer))
     : Promise.resolve(null);
   let worker;
+  let restartOCR=false;
   const downloads=new Map();
   const pages=[],unavailable=[],sourceErrors={};
   try{
@@ -942,12 +1155,8 @@ async function createChapter(event) {
       const hasPrepared=ordered.some(page=>preparedPages.includes(preparedPage(page.urls)));
       if(hasPrepared||translation.server||translation.browser){
         status.textContent='Metin tanıma hazırlanıyor…';
-        const setup=Promise.resolve().then(()=>window.Tesseract.createWorker('eng',1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr'}));
-        try {worker=await until(setup,AbortSignal.any([signal,AbortSignal.timeout(20000)]));}
-        catch {
-          setup.then(late=>late.terminate()).catch(()=>{});
-          translatorStatus='OCR açılamadı. Görseller çevirisiz hazırlandı.';
-        }
+        try {worker=await openOCRWorker(signal);}
+        catch {translatorStatus='OCR açılamadı. Görseller çevirisiz hazırlandı.';}
       }
     }
     function queue(index){
@@ -973,24 +1182,31 @@ async function createChapter(event) {
       const page={number,blob:picture.blob,missing:[],review:[]};
       try{
         const prepared=preparedPages.indexOf(preparedPage(source.urls));
+        if(restartOCR && (prepared>=0 || translation.server || (translation.browser&&!translation.browserFailed))){
+          restartOCR=false;
+          try {worker=await openOCRWorker(signal);}
+          catch {translatorStatus='Metin tanıma yeniden başlatılamadı.';}
+        }
         if(worker && (prepared>=0 || translation.server || (translation.browser&&!translation.browserFailed))){
           status.textContent='Sayfa '+(index+1)+' / '+ordered.length+' · OCR ve çeviri…';
           const entries=prepared>=0?script[prepared].split('\n'):[];
-          const result=await processPage(worker,picture.bitmap,entries,translation,format,signal,()=>{
-            worker.terminate().catch(()=>{});
+          const result=await processPage(worker,picture.bitmap,entries,translation,format,signal,async()=>{
+            const exhausted=worker;
             worker=null;
-            translatorStatus='OCR zaman sınırına ulaştı. Kalan görseller çevirisiz hazırlandı.';
+            restartOCR=true;
+            await exhausted.terminate().catch(()=>{});
           });
           if(result.rendered)page.blob=result.rendered;
           page.review=result.review;
+          page.audit=result.audit;
+          page.originalBlob=picture.blob;
           if(!result.rendered&&!page.review.length)page.review.push({text:'Bu sayfada okunabilir metin bulunamadı.'});
         }else if(auto)page.review.push({text:'Bu sayfa otomatik olarak çevrilemedi.'});
       }catch(error){
         signal.throwIfAborted();
         page.review.push({text:'Metin işlenemedi: '+error.message});
       }finally {picture.bitmap.close();}
-      page.missing=page.review.map(({id,tr,text})=>(id?id+' · ':'')+
-        (tr&&text?tr+' · '+text:tr||text||'Okunamayan metin bölgesi'));
+      page.missing=page.review.map(issueLabel);
       pages.push(page);
     }
     if(!pages.length)throw Error('Hiçbir sayfa açılamadı. '+(Object.values(sourceErrors)[0]||''));
@@ -1004,16 +1220,27 @@ async function createChapter(event) {
     note.textContent=' '+pages.length+'/'+ordered.length+' sayfa hazır · '+reviewCount()+' metin inceleme bekliyor. '+(translatorStatus||providerError);
     status.textContent='Önizlemeyi kontrol et.';
     publish.onclick=async()=>{
+      const reader=$('reader');
+      if(reader.querySelector('[aria-busy="true"],[data-unapplied]')){
+        note.textContent=' Açık düzenlemeyi tamamla. Değişiklik varsa önce Bu sayfayı yeniden oluştur düğmesine bas.';
+        return;
+      }
       if((unavailable.length||reviewCount()||translatorStatus)&&!confirm('Bölümde eksik sayfa veya incelenmemiş çeviri olabilir. Bu haliyle yayımlansın mı?'))return;
       publish.disabled=true;
+      reader.inert=true;
       note.textContent=' Sayfalar kaydediliyor…';
       try{
-        await database('readwrite',store=>store.put(chapter));
-        area.replaceChildren();
+        const {chapter:saved}=await database('readwrite',store=>store.put(chapter));
+        updateCatalogChapter(saved);
+        if(!publish.isConnected)return;
+        showChapter(saved);
+        area.hidden=false;
+        status.textContent='Bölüm kaydedildi.';
         item('span','Bölüm kaydedildi. ',area);
         const link=item('a','Bölümü aç',area);
         link.href='/'+encodeURIComponent(name.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')||'seri')+'.html?bolum='+encodeURIComponent(id);
       }catch(error){note.textContent=' '+error.message;publish.disabled=false;}
+      finally{reader.inert=false;}
     };
   }catch(error){status.textContent=signal.aborted?'İşlem durduruldu.':error.message||'Bölüm hazırlanamadı.';}
   finally {

@@ -44,15 +44,19 @@
     const labeled=images.filter(img=>/^(?:page|sayfa)\s*\d+/i.test(img.getAttribute('alt')||''));
     const contained=images.filter(img=>img.closest(reader));
     const pool=indexed.length?indexed:labeled.length?labeled:contained.length?contained:images;
-    if(!indexed.length && !labeled.length && !pool.some(img=>urlsFor(img,base).length)) {
+    if(!indexed.length && !labeled.length && !contained.some(img=>urlsFor(img,base).length)) {
       const alternatives=[];
+      const seen=new Set();
       for(const markup of template.content.querySelectorAll('noscript')) {
         if(!markup.closest(reader))continue;
         const fallback=document.createElement('template');
-        fallback.innerHTML=markup.textContent;
+        fallback.innerHTML=markup.firstElementChild?markup.innerHTML:markup.textContent;
         for(const img of fallback.content.querySelectorAll('img')) {
           const urls=urlsFor(img,base);
-          if(urls.length)alternatives.push(urls);
+          if(urls.length&&!seen.has(urls[0])){
+            alternatives.push(urls);
+            seen.add(urls[0]);
+          }
         }
       }
       if(alternatives.length>350)throw Error('Bir bölümde en fazla 350 sayfa işlenebilir.');
@@ -72,7 +76,7 @@
     const seen=new Set();
     const candidates=pool.map(img=>({img,urls:urlsFor(img,base)})).filter(({img,urls})=>{
       if(contained.length)return true;
-      return urls.some(url=>/\/(?:chapters?|uploads?|manga|webtoons?)\//i.test(url)) ||
+      return urls.some(url=>/\/(?:chapters?|manga|webtoons?)\//i.test(url)) ||
         Number(img.getAttribute('width'))>=400 || Number(img.getAttribute('height'))>=550;
     });
     const pages=[];

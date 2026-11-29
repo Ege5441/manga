@@ -2,6 +2,12 @@
   const normalize=text=>text.normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('en');
   const unchanged = (source,output) => normalize(source)===normalize(output);
   const regionId=/^[bm]-[1-9]\d{0,3}$/;
+  function translationInput(text) {
+    const cleaned=text.replace(/\b(IT|THAT|HE|SHE|WHAT|WHO|WHERE|WHEN|HERE|THERE)[’']6\b/gi,"$1'S");
+    if(/[a-z]/.test(cleaned)||!/[A-Z]/.test(cleaned))return cleaned;
+    return cleaned.toLowerCase().replace(/(^|[.!?]\s+)([a-z])/g,(_,prefix,letter)=>prefix+letter.toUpperCase())
+      .replace(/\bi\b/g,'I').replace(/\b(?:xp|hp|mp)\b/g,word=>word.toUpperCase());
+  }
 
   function identify(regions) {
     const counts={b:0,m:0};
@@ -61,28 +67,38 @@
   async function translate(groups,state) {
     const {signal,onError}=state;
     const result=[];
+    let serverFailedHere=false,browserFailedHere=false;
     for(let i=0;i<groups.length;i+=8){
       signal?.throwIfAborted();
       const batch=groups.slice(i,i+8);
       const lines=batch.filter(group=>regionId.test(group.id)&&group.text.trim()&&group.text.length<=800)
-        .map(({id,text})=>({id,text}));
+        .map(({id,text})=>({id,text:translationInput(text)}));
       let translations;
-      if(lines.length&&state.server){
+      if(lines.length&&state.server&&!serverFailedHere){
         try {
           translations=await serverBatch(lines,AbortSignal.any([signal,AbortSignal.timeout(14000)]));
+          state.serverFailures=0;
         } catch(error){
           signal.throwIfAborted();
-          state.server=false;
-          onError(Error('Sunucu çevirisi durdu. '+error.message));
+          serverFailedHere=true;
+          state.serverFailures=(state.serverFailures||0)+1;
+          if(state.serverFailures>=2)state.server=false;
+          onError(Error((state.server?'Bu sayfada sunucu çevirisi tamamlanamadı. ':'Sunucu çevirisi durdu. ')+error.message));
         }
       }
       const remaining=lines.filter(({id})=>!translations?.get(id));
-      if(remaining.length && state.browser && !state.browserFailed) {
+      if(remaining.length && state.browser && !state.browserFailed && !browserFailedHere) {
         try {
           const fallback=await browserBatch(state.browser,remaining,AbortSignal.any([signal,AbortSignal.timeout(9000)]));
           translations=new Map([...(translations||[]),...fallback]);
+          state.browserFailures=0;
+        } catch(error){
+          signal.throwIfAborted();
+          browserFailedHere=true;
+          state.browserFailures=(state.browserFailures||0)+1;
+          if(state.browserFailures>=2)state.browserFailed=true;
+          onError(Error((state.browserFailed?'Tarayıcı çevirisi durdu. ':'Bu sayfada tarayıcı çevirisi tamamlanamadı. ')+error.message));
         }
-        catch(error){signal.throwIfAborted();state.browserFailed=true;onError(Error('Tarayıcı çevirisi durdu. '+error.message));}
       }
       for(const group of batch){
         const tr=translations?.get(group.id)?.trim()||'';

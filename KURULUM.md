@@ -13,3 +13,5 @@ Varsayılan çeviri, destekleyen tarayıcının İngilizce–Türkçe modelini k
 Bölüm bağlantısı ve MHTML aynı sayfa hazırlama akışını kullanır. URL'den içe aktarma, görsellerin kaynak HTML'de bulunmasına ve kaynak sunucunun istekleri kabul etmesine bağlıdır. Kaynak erişim vermiyorsa veya görselleri yalnızca JavaScript çalıştıktan sonra üretiyorsa MHTML ile içe aktar.
 
 Tarayıcı ilk kullanımda dil modelini indiriyorsa yönetim panelindeki **Çeviri modelini hazırla** düğmesini kullan. Model hazır olunca bölümü işle. Çeviri motoru açılmazsa önizleme özgün görsellerle açılır ve sebep yayımlama düğmesinin yanında gösterilir.
+
+Taslak önizlemesindeki **OCR ve çeviri kontrolü** bölümünde her alanın İngilizcesini ve Türkçesini düzenleyebilirsin. İngilizceyi değiştirdiğinde **Bu alanı çevir** ile tekrar çevir veya Türkçe metni gir. **Bu sayfayı yeniden oluştur** işlemi özgün sayfayı kullanarak yazıları kayıtlı konumlarına yerleştirir. Çizim üzerinde güvenli biçimde temizlenemeyen alanlarda **Metni düzenle** düğmesiyle konumu elle seçebilirsin.

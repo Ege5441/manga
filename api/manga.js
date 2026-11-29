@@ -12,6 +12,7 @@ function validReview(review,missing) {
   const ids=new Set();
   for(const entry of review) {
     if(!entry||typeof entry.text!=='string'||entry.text.length>6000||
+      (entry.reason!==undefined&&(typeof entry.reason!=='string'||entry.reason.length>200))||
       (entry.tr!==undefined&&(typeof entry.tr!=='string'||entry.tr.length>2000)))return false;
     if(entry.id!==undefined){
       if(typeof entry.id!=='string'||!/^[bm]-[1-9]\d{0,3}$/.test(entry.id)||ids.has(entry.id)||!entry.box)return false;
@@ -112,11 +113,18 @@ export default async function handler(req,res) {
     if(route==='chapters') {
       if(typeof input?.id!=='string'||!idPattern.test(input.id)||typeof input.name!=='string'||!input.name.trim()||
         input.name.length>120||typeof input.number!=='string'||!Number.isFinite(Number(input.number))||Number(input.number)<=0||
-        !Array.isArray(input.pages)||!input.pages.length||!Array.isArray(input.unavailable)||
-        input.pages.some(p=>!p||!Number.isSafeInteger(p.number)||p.number<1||!Array.isArray(p.missing)||
+        !Array.isArray(input.pages)||!input.pages.length||input.pages.length>350||!Array.isArray(input.unavailable)||
+        input.unavailable.length>350||input.unavailable.some(n=>!Number.isSafeInteger(n)||n<1||n>350)||
+        input.pages.some(p=>!p||!Number.isSafeInteger(p.number)||p.number<1||p.number>350||!Array.isArray(p.missing)||
           (p.review!==undefined&&!validReview(p.review,p.missing))||
           !p.missing.every(x=>typeof x==='string')||typeof p.pathname!=='string'||!p.pathname.startsWith(scope(input.id))))
         return error(res,400,'Bölüm verisi geçersiz.');
+      const allNumbers=input.pages.map(({number})=>number).concat(input.unavailable);
+      if(new Set(allNumbers).size!==allNumbers.length)return error(res,400,'Bir sayfa numarası birden fazla kez kullanılmış.');
+      const sourceErrors=Object.fromEntries(input.unavailable.flatMap(number=>{
+        const error=input.sourceErrors?.[number];
+        return typeof error==='string'&&error.length<=300?[[number,error]]:[];
+      }));
       const key=input.name.trim().normalize().toLocaleLowerCase('tr');
       const expectedId=createHash('sha256').update(JSON.stringify([key,String(Number(input.number))])).digest('hex').slice(0,32);
       if(input.id!==expectedId)return error(res,400,'Manga ve bölüm numarası uyuşmuyor.');
@@ -134,16 +142,17 @@ export default async function handler(req,res) {
       const cover=input.coverPath?allowed.get(input.coverPath):existing?.cover;
       const format=input.format==='manhwa'?'manhwa':input.format==='manga'?'manga':existing?.format||'manga';
       const pages=input.pages.map(({number,missing,pathname,review})=>({
-        number,missing,pathname,blob:allowed.get(pathname),review:review?.map(({id,text,tr,box})=>({id,text,tr,box}))
+        number,missing,pathname,blob:allowed.get(pathname),review:review?.map(({id,text,tr,box,reason})=>({id,text,tr,box,reason}))
       }));
+      const chapter={id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable,sourceErrors,cover,format};
       try {
-        await put('manga/catalog/'+input.id+'.json',JSON.stringify({id:input.id,name:input.name,number:input.number,pages,unavailable:input.unavailable,cover,format}),
+        await put('manga/catalog/'+input.id+'.json',JSON.stringify(chapter),
           {access:'public',contentType:'application/json',allowOverwrite:input.replace===true,cacheControlMaxAge:60});
       } catch (cause) {
         if(input.replace!==true && await manifest(input.id))return error(res,409,'Bu manga ve bölüm zaten var.');
         throw cause;
       }
-      return res.json({saved:true});
+      return res.json({saved:true,chapter});
     }
     return error(res,404,'Sayfa bulunamadı.');
   } catch(err) {
